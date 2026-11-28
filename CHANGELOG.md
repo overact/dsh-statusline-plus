@@ -1,5 +1,9 @@
 # Release notes
 
+## Unreleased
+
+- A plugin update no longer asks for a page reload. `client-hmr` re-evaluates the browser bundle in place within about a second, so the button reports "Updated" and stops there; a reload is only needed when the DSH release itself changed. Where the Host cannot restart itself (Windows, a terminal launch) the prompt now reads "Reopen DSH to apply" instead of naming an action the reader cannot take from that button.
+
 ## 0.2.2
 
 **New.** The cost panel now answers "what has today cost" as well as "what has this session cost", summed across every session whose log was touched since midnight, each request priced at its own timestamp. The built-in rate cards are checked against the official page by number, not only by the wording of the peak rule, so a price cut or a changed discount can no longer pass unnoticed. Settings reports a browser bundle that does not match the host half, or one of our own slot entries that the Host retired. "Fill from DSH" copies a provider's credential reference and address from DSH's own model settings instead of asking for them again. Every quota failure now carries one sentence about what to do.

@@ -683,7 +683,12 @@ async function verifyResponsive(page, folder) {
   await updateButton.waitFor()
   if (!(await updateButton.innerText()).includes('9.9.9')) throw new Error('Update button did not name the new version')
   await updateButton.click()
-  await page.waitForFunction(() => document.querySelector('.slp-update')?.textContent?.includes('Refresh'), null, { timeout: 15000 })
+  // A successful swap needs neither a restart nor a page reload: `client-hmr`
+  // re-evaluates the bundle in place. The label must not ask for one.
+  await page.waitForFunction(() => {
+    const text = document.querySelector('.slp-update')?.textContent || ''
+    return /Updated/.test(text) && !/Refresh|Restart|Reopen/.test(text)
+  }, null, { timeout: 15000 })
   const updateBodies = await page.evaluate(() => window.slpResponsive.updateRequests)
   if (updateBodies.length !== 1 || updateBodies[0].version !== '9.9.9') throw new Error('Update request was not sent exactly once')
   if (await updateButton.isDisabled()) throw new Error('Update stopped being clickable before the page could refresh')

@@ -76,12 +76,19 @@ the installed version in process-wide state, so the next check clears `restartRe
 when the cached module that read the loaded version is older. The page polls the `version`
 route for 8 seconds:
 
-- a new `instanceId` means the swap happened: "Updated · Refresh", which reloads the page;
-- `hotFailed` means this instance could not swap, including a profile without HMR: "Restart to
-  apply", which opens the [restart](restart.md) dialog where the Host runs in a systemd user
-  unit and stays disabled elsewhere;
+- a new `instanceId` means the swap happened: "Updated". No reload is asked for, because the
+  page does not need one: `client-hmr` stat-polls every plugin's client bundle and pushes a
+  `rebuilt` frame over `/plugins/events`, so `client-modules` tears the old fiber down,
+  re-imports the bundle at the new rev and re-applies it in place. A page reload is required
+  only when the Host release itself changed, which pauses plugin updates
+  (`ReleaseChangeGate`) — the [health](health.md) banner already reports that mismatch;
+- `hotFailed` means this instance could not swap, including a profile without HMR: "Reopen DSH
+  to apply" where the Host has no systemd user unit (Windows, a terminal launch), otherwise
+  "Restart to apply", which opens the [restart](restart.md) dialog. The label names the action
+  the reader actually has; no reason is printed, since the five reasons are the Host's
+  vocabulary and not something a user can act on;
 - neither by the deadline means the swap may still be running: "Installed · Refresh to confirm".
-  Reloading runs the check again: no button after a successful swap, or "Restart to apply"
+  Reloading runs the check again: no button after a successful swap, or the restart label
   when the swap failed. The deadline alone must not claim a restart is needed.
 
 ## Rules

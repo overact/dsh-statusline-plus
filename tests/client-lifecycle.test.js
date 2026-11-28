@@ -2441,7 +2441,9 @@ test('settings offers a compatible update and shows nothing when the plugin is c
 
 test('settings keeps asking for a restart instead of offering the installed version again', async () => {
   const { button } = await settingsUpdate({ installed: '0.1.13', loaded: '0.1.12', latest: '0.1.13', compatible: true, updateAvailable: false, restartRequired: true })
-  assert.match(textContent(button()), /Restart to apply/)
+  // Without a systemd unit this plugin cannot restart the Host, so the label names
+  // the action the user actually has to take instead of a button that does nothing.
+  assert.match(textContent(button()), /Reopen DSH to apply/)
   assert.equal(button().props.disabled, true)
 })
 
@@ -2471,14 +2473,14 @@ test('a new instance id reports the live swap', async () => {
   const { button, poll } = await clickUpdate()
   poll().resolve({ ok: true, data: { instanceId: 'next' } })
   await flush()
-  assert.match(textContent(button()), /Updated · Refresh/)
+  assert.match(textContent(button()), /^Updated$/)
 })
 
 test('a failed swap reports the restart without waiting for the deadline', async () => {
   const { button, poll } = await clickUpdate()
   poll().resolve({ ok: true, data: { instanceId: 'boot', hotFailed: 'no-hmr' } })
   await flush()
-  assert.match(textContent(button()), /Restart to apply/)
+  assert.match(textContent(button()), /Reopen DSH to apply/)
 })
 
 test('a swap unfinished at the deadline asks for a refresh, not a restart', async () => {
