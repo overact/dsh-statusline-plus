@@ -106,7 +106,8 @@ invented:
 | OpenRouter | `--dsw-alias-label-tertiary` |
 | Anything else | `--dsw-alias-label-secondary` |
 
-The fill is 15% of that colour; the track is 10% of `--dsw-alias-label-tertiary`.
+The fill is 42% of that colour; the track is 10% of `--dsw-alias-label-tertiary`. (It was
+15%, which read as invisible at 3px — see [Contrast](#contrast-a-reading-must-beat-an-absent-reading).)
 `SUBSCRIPTIONS` in `lib/client.js` owns the subscription rows; `planKeyOf`
 canonicalizes Magpie aliases (`agy-cli`, `claude-code`) before the lookup, so the
 rail and the chip name the same subscription.

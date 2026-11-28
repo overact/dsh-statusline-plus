@@ -130,7 +130,13 @@ So the Host answers it separately, in `lib/today-spend.js`, through
 
 - Only logs touched since local midnight are read. A session's log is append-only, so a
   file untouched today holds no event from today. The corpus here has a few such files,
-  not a thousand.
+  not a thousand. A file that *was* touched today still holds every earlier day, so the
+  filter is applied twice: the file by mtime, and each event by its own timestamp. A
+  session that ran past midnight must not carry yesterday's spend into today — that was
+  a real defect, worth $3.35 against $2.26 on one machine.
+- The route scan still walks the whole log even though billing starts at midnight: a
+  `request/header` older than the window still describes the first request after it, and
+  a retry before midnight must not become "unpriced" because its header fell outside.
 - Each log is replayed by the Host (`sessionQuery.readSession`), not by a decoder of
   ours, and the fork prefix (`inheritedEventCount`) is skipped: a fork is not charged
   for yesterday's events a second time.
