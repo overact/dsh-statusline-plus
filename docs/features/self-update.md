@@ -70,7 +70,10 @@ The install is an overlay rather than remove-then-install, because unloading thi
 would kill the request that asked for the update.
 
 `hotApplyUpdate` then runs `hmr.reconcileProfile()` 80 ms after the response is sent, because
-applying disposes this plugin's own fiber. A new instance id proves the swap happened, even
+applying disposes this plugin's own fiber. Its timer handle is kept and `unref()`ed, and the
+dispose effect clears it: a teardown inside that 80 ms window cancels the swap instead of
+letting it drive a context that is already gone, and a pending swap does not hold a shutdown
+open. A new instance id proves the swap happened, even
 when the reconciliation also reports a profile-wide restart reason. A successful apply records
 the installed version in process-wide state, so the next check clears `restartRequired` even
 when the cached module that read the loaded version is older. The page polls the `version`

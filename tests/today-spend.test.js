@@ -29,6 +29,16 @@ const ATTEMPT = (turn, step, time = Date.now()) => ({
     { type: 'chunk', time, chunk: { type: 'usage', usage: { inputTokens: 2000, outputTokens: 0 } } }] },
 })
 
+// The three arithmetic tests below assert an exact unit count, so the tariff they
+// price at must not move. DeepSeek charges double inside its peak windows
+// (weekdays 09:00-12:00 and 14:00-18:00 Beijing), and a fixture that priced
+// `Date.now()` therefore failed for six hours of every weekday. An empty window
+// list prices every request at the off-peak tariff without moving the clock, so
+// the day boundary (`startOfLocalDay`) and the mtime filter stay real while the
+// expected number stops depending on when the suite runs. The tariff rule itself
+// is pinned in tests/session-metrics.test.js, not here.
+const OFF_PEAK_SCHEDULE = { windows: [], holidays: {} }
+
 function queryOf(sessions) {
   return { readSession: async id => { for (const s of sessions) if (s.id === id) return s.value; throw new Error('not found') } }
 }
@@ -59,7 +69,7 @@ test('every priced request adds up, in the unit the per-session figure uses', as
   const root = sessionsRoot([{ id: ID.a }, { id: ID.b }])
   try {
     const result = await todaySpend({
-      now, root,
+      now, root, schedule: OFF_PEAK_SCHEDULE,
       query: queryOf([
         { id: ID.a, value: { inheritedEventCount: 0, events: [MESSAGE(1, 1, { time: now })] } },
         { id: ID.b, value: { inheritedEventCount: 0, events: [MESSAGE(1, 1, { time: now })] } },
@@ -81,7 +91,7 @@ test('a fork is not charged for the events it inherited', async () => {
     const inherited = MESSAGE(1, 1, { time: now })
     const own = MESSAGE(2, 1, { time: now })
     const result = await todaySpend({
-      now, root,
+      now, root, schedule: OFF_PEAK_SCHEDULE,
       query: queryOf([{ id: ID.fork, value: { inheritedEventCount: 1, events: [inherited, own] } }]),
     })
     assert.equal(result.cnyUnits, 500000, 'one request was paid, not two')
@@ -94,7 +104,7 @@ test('a retried step is charged once, and a retry that produced no message still
   const root = sessionsRoot([{ id: ID.retry }])
   try {
     const result = await todaySpend({
-      now, root,
+      now, root, schedule: OFF_PEAK_SCHEDULE,
       query: queryOf([{ id: ID.retry, value: { inheritedEventCount: 0, events: [
         HEADER(now),
         ATTEMPT(1, 1, now), MESSAGE(1, 1, { time: now }),   // retried, then produced a message: one charge

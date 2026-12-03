@@ -138,6 +138,13 @@ cannot disagree with the chip about it.
   `leaveResetView`, keyed by the header's `sessionId`), and the notice stays marked as
   shown, so it does not slide out again there. Remounting the same session's header (a
   layout change) is not a new view: it never re-shows the notice. After "Got it", never.
+- **Clicking a chip retracts it.** The drawer and the chip's details panel hang under the
+  same chip, so opening the panel left the drawer sitting under it — two panels stacked on
+  one another. A chip click now asks the open drawer to leave (`closeResetDrawer`), which
+  runs the same exit the timer and "Got it" use, so the sheet slides back up instead of
+  vanishing. It is the drawer's own animation, not an unmount from the host: a sudden
+  disappearance next to a panel sliding in reads as a glitch. The notice stays marked as
+  shown, so the retracted drawer does not come back, and it is still listed in the panel.
 - **After the page has loaded.** Nothing slides out before the `load` event, web fonts
   (`document.fonts.ready`) and one browser idle moment (`requestIdleCallback`, at most 1.5s),
   so the session content renders first (`whenResetPageReady`). The fixture page is already

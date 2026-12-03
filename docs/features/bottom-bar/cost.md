@@ -157,6 +157,12 @@ that sentence is worth. `data-complete="false"` marks the incomplete case for te
 
 - Limit: at most 40 logs per refresh, cached for 60 s and single-flighted, so two tabs
   never walk the same files.
+- **Asked only while the panel is open and the page is visible.** The figure is one line
+  inside that panel, and a refresh walks the session corpus and replays the touched logs,
+  so a poll that runs with the panel shut spends that work on a line nobody can read. The
+  effect is gated on the panel's own open state and on `usePageVisible`; opening the panel
+  asks immediately, closing it clears the interval. It used to poll every 60 s from mount
+  for the whole life of the page, including empty sessions and background tabs.
 - The day boundary is the local midnight of the machine running the Host, which is the
   same machine as the browser for every supported setup.
 

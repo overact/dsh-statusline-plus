@@ -1511,6 +1511,19 @@ test('decodeRecentSessionText bounds frames and output bytes while skipping torn
   assert.ok(textTorn.includes('frame-3'))
 })
 
+test('the async tail decoder agrees with the sync one, caps and torn tail included', async () => {
+  const zlib = require('node:zlib')
+  const { decodeRecentSessionText, decodeRecentSessionTextAsync } = __test
+  const frames = [0, 1, 2, 3, 4].map(n => zlib.zstdCompressSync(Buffer.from('frame-' + n + ': ' + String(n).repeat(400) + '\n')))
+  const whole = Buffer.concat(frames)
+  const torn = Buffer.concat([...frames, Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 0x01, 0x02, 0x03])])
+  // The route now decodes off the event loop; it must still answer exactly what the
+  // sync decoder answers, including the frame/output caps and the torn last frame.
+  for (const [buffer, options] of [[whole, {}], [whole, { maxFrames: 2 }], [whole, { maxOutputBytes: 1024 }], [torn, { maxFrames: 5 }]]) {
+    assert.equal(await decodeRecentSessionTextAsync(buffer, options), decodeRecentSessionText(buffer, options))
+  }
+})
+
 test('readLiveSessionModel extracts state directly from in-memory session', () => {
   const { readLiveSessionModel } = __test
 

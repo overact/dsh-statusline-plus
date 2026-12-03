@@ -680,6 +680,29 @@ test('cost UI shows native USD amounts, separate currencies, source freshness an
   h.unmount()
 })
 
+test('the today total is asked for only while its panel is open', () => {
+  const h = harness()
+  const data = { session: { pricedMessages: 1, unpricedMessages: 0, amountUsd: 0.25, sources: { official: 1 }, vendors: { openai: 1 } } }
+  const props = { useProjection: () => data }
+  const todayCalls = () => h.requests.filter(request => /today-spend/.test(String(request.url))).length
+  let view = h.renderComponent(h.CostRow, props)
+  const chip = view.children[0]
+  // The figure is one line inside the panel, and a Host refresh replays the
+  // session corpus; a shut panel must not pay for it.
+  assert.equal(todayCalls(), 0, 'a shut panel asks for nothing')
+  assert.equal(h.timers.size, 0, 'and keeps no poll')
+  chip.props.onClick()
+  view = h.renderComponent(h.CostRow, props)
+  assert.equal(todayCalls(), 1, 'opening the panel asks once')
+  assert.equal(h.timers.size, 1, 'and keeps one poll')
+  h.tick()
+  assert.equal(todayCalls(), 2, 'the poll repeats while it stays open')
+  chip.props.onClick()
+  h.renderComponent(h.CostRow, props)
+  assert.equal(h.timers.size, 0, 'closing the panel clears the poll')
+  h.unmount()
+})
+
 test('compact cost chart and rows share currency subtotals without rounding bar widths', () => {
   const h = harness(), part = (usd, cny = null) => ({ amountUsd: usd, amountCny: cny,
     tokensUsd: usd === null ? null : Math.round(usd * 1e6), tokensCny: cny === null ? null : Math.round(cny * 1e6) })

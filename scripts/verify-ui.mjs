@@ -463,6 +463,16 @@ async function verifyReset(page, folder) {
   if (!await drawer.isVisible()) throw new Error('Reset drawer did not resume with its remaining time')
   await page.clock.runFor(3500)
   await drawer.waitFor({ state: 'detached', timeout: 2000 })
+  // Clicking the chip retracts the drawer instead of stacking its details panel
+  // on top of it: both hang under the same chip.
+  await page.evaluate(item => { window.slpResetNotices = [item]; window.slpFixtureRoot.unmount(); window.remountResponsiveFixture() }, notice('fixture-chip-click'))
+  await appear()
+  await settle()
+  await page.locator('[data-slp-reset-kind="codex"] .slp-quota-trigger').click()
+  await drawer.waitFor({ state: 'detached', timeout: 2000 })
+  const openedByChip = page.locator('.slp-panel').filter({ has: page.locator('.slp-reset-section') }).last()
+  await openedByChip.waitFor()
+  await page.keyboard.press('Escape')
   // Collapsed without "Got it": not again on this page.
   await page.evaluate(() => { window.slpFixtureRoot.unmount(); window.remountResponsiveFixture() })
   await page.clock.runFor(4000)

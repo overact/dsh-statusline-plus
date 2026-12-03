@@ -162,6 +162,14 @@ on) are in the Header group of the settings page and in `RESET_KEYS`.
   `mousemove` on the button under the pointer; the Host remains the only writer of its
   highlight/focus state. It never prevents the wheel. Verified by the scroll list in
   `verify-ui --panel modelbar`.
+- **The bridge is owned by the menu node, not by the row.** The listeners belong to a
+  scroller the Host owns and that outlives the label component, so they are not removed on
+  unmount: the next row reuses the binding. The disposer is parked on that node under
+  `Symbol.for('dsh.statusline-plus.modelScroll')` instead of a module-level `WeakSet`,
+  because `client-hmr` re-evaluates this bundle (a fresh `WeakSet`) while the Host's menu
+  DOM survives. Before that, every hot update stacked another `pointermove`/`wheel`/`scroll`
+  set on the same scroller and one wheel tick dispatched N synthetic mousemoves. A reload
+  now disposes the previous binding before installing its own.
 
 ## Contrast: a reading must beat an absent reading
 

@@ -72,6 +72,24 @@ All live under `/statusline/api/`.
 | `provider-defaults` | POST | A route's connection, read from DSH's own model settings |
 | `today-spend` | GET | Today's cross-session spend (cached 60 s) |
 
+`session-model` is the only route that decodes a session log, and it does so off the
+event loop: `decodeSessionTail` reads at most 8 MB from the file's tail and decompresses
+its zstd frames with `zlib.zstdDecompress` (async, through libuv's pool) instead of the
+sync API. The sync decoder remains for its pure-function tests, and both apply the same
+frame/output caps, so the route cannot stall SSE writes, quota responses or session
+folds while it answers. `decodeRecentSessionTextAsync` is tested to return exactly what
+the sync decoder returns, caps and torn last frame included.
+
+That is a latency-for-blocking trade, not a speed-up: one frame per thread-pool hop made
+a 4.7 MB log cost 65 ms instead of 19 ms, and it is the 19 ms that used to freeze every
+other stream. A cache miss is also rare — the result is kept for 10 s and a resident
+session answers from memory before any disk read.
+
+`session-model` and `peak-schedule` answer `{"ok":false,"error":"disabled"}` when
+`config.enabled` is false, like every other data route. They were the two exceptions: a
+plugin switched off still read session logs off disk and still refreshed the official
+price page and the holiday feed.
+
 Named routes bypass the built-in `/api` transport and its authentication. DSH
 0.2.3-alpha admits registered WebServer routes itself (their `auth` defaults to
 `required`) and passes the admitted Peer as the handler's third argument; `register`
