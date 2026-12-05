@@ -1,6 +1,8 @@
 # Release notes
 
-## Unreleased
+## 0.2.3
+
+**Fixes.** A plugin update no longer asks for a page reload, the cost line is only asked for while its panel is visible, and the model picker's wheel bridge survives hot updates. The `session-model` fallback no longer blocks the Host, a quota chip retracts its own reset-notice drawer, and the remaining data routes answer `disabled` when the plugin is switched off.
 
 - A plugin update no longer asks for a page reload. `client-hmr` re-evaluates the browser bundle in place within about a second, so the button reports "Updated" and stops there; a reload is only needed when the DSH release itself changed. Where the Host cannot restart itself (Windows, a terminal launch) the prompt now reads "Reopen DSH to apply" instead of naming an action the reader cannot take from that button.
 - Today's cost line is asked for only while its panel is open and the page is visible. It used to poll every 60 seconds from page load, and each poll made the Host walk the session corpus and replay up to 40 touched logs for a line nobody could see; an empty session or a background tab paid the same price. Opening the panel asks at once, closing it stops the poll.
