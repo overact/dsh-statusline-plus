@@ -102,8 +102,9 @@ every method (GET included) and the JSON content type. Quota routes answer HTTP 
 added to `ACCOUNT_QUOTA_ERRORS` or `PROVIDER_QUOTA_ERRORS` and to the client's reason
 table (`QUOTA_REASON_KEYS`); codes the table does not know fall back to "unavailable"
 while their raw value stays in the tooltip. The `git` route has its own list,
-`GIT_ERRORS`. The `usage` route uses `quotaRoute` with `USAGE_QUOTA_ERRORS`, which also
-passes `timeout` and `busy` through as before.
+`GIT_ERRORS`. All quota error lists (`ACCOUNT_QUOTA_ERRORS`, `PROVIDER_QUOTA_ERRORS` and
+`USAGE_QUOTA_ERRORS`) pass `timeout` and `busy` through so pool deadlines and saturation
+keep their dedicated labels and advice.
 
 Every quota source makes its request through `fetchQuotaJson` (`quota-http.js`): one
 deadline joined with the caller's signal, the logged fetch, and a bounded JSON read that
@@ -130,7 +131,9 @@ client's `requestConfigKey` in `useQuotaResource` if it is a quota setting.
 
 `statuslineMetrics` (`session-metrics.js`), `statuslineToolActivity`
 (`tool-activity.js`) and `statuslineSubagents` (`subagent-activity.js`) are folds over
-session events, checkpointed natively by the Host.
+session events, checkpointed natively by the Host. All three set `wire.summary: false`
+(they are read only for the open session, not sidebar list rows) and cache `state.view`
+so `Object.is` suppresses redundant wire frames.
 
 - Changing what a fold computes or its state shape requires a `stateVersion` bump, or old
   checkpoints keep the old result. For `statuslineMetrics`, see

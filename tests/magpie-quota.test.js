@@ -579,3 +579,15 @@ test('a saved pin survives the schema: the Host hands stored config over frozen'
   assert.deepEqual(api.SettingsSchema(stored).quotaSources, { claude: 'official' })
   assert.deepEqual(api.SettingsSchema({}).quotaSources, {})
 })
+
+test('parseMagpieCodex skips an errored first account and uses the next healthy codex row', () => {
+  const now = Date.UTC(2026, 11, 12, 6, 0, 0)
+  const parsed = api.parseMagpieCodex([
+    { provider: 'codex', error: 'token expired', windows: [] },
+    { provider: 'Codex', plan: 'plus', windows: [{ name: '5 hours', used: 25, resetsAt: new Date(now + 3600000).toISOString() }] },
+  ], now)
+  assert.ok(parsed)
+  assert.equal(parsed.plan, 'plus')
+  assert.equal(parsed.windows.length, 1)
+  assert.equal(parsed.windows[0].usedPercent, 25)
+})
