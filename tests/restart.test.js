@@ -176,3 +176,43 @@ test('updateStatus reports whether the process-external helper can run', async (
   })
   assert.deepEqual(await controller.updateStatus(), { supported: true, available: true, latest: '0.2.2', helper: false })
 })
+
+test('update request forwards profileContext as profile and unlocks if the watchdog fails the job', async () => {
+  resetState()
+  let received = null
+  let currentJob = null
+  const controller = createRestartController({
+    ctx: { get: () => undefined },
+    unit: 'dsh-web.service',
+    defer: fn => setImmediate(fn),
+    profileContext: { name: 'web', dir: '/tmp/web' },
+    hostUpdater: {
+      start: async opts => { received = opts; currentJob = { id: opts.jobId, phase: 'queued' }; return { ok: true, jobId: opts.jobId } },
+      readJob: () => currentJob,
+    },
+  })
+  const started = controller.request('update', { version: '0.3.0-alpha.1' })
+  assert.equal(started.ok, true)
+  await settle()
+  assert.deepEqual(received.profile, { name: 'web', dir: '/tmp/web' }, 'hostUpdater.start receives profile, not profileContext')
+  assert.equal(controller.request('reload').ok, false, 'in-flight update blocks concurrent requests')
+  // Watchdog writes terminal failure while the Host is still alive.
+  currentJob = { id: started.jobId, phase: 'failed', error: 'helper-start' }
+  assert.equal(controller.status().phase, 'failed')
+  assert.equal(controller.status().reason, 'update-helper-start')
+  const retry = controller.request('update', { version: '0.3.0-alpha.1' })
+  assert.equal(retry.ok, true, 'terminal job file releases the update lock for retry')
+})
+
+test('activeSessionCount excludes subagent sessions when falling back to agents.list()', () => {
+  const ctx = {
+    get: name => name === 'agents' ? {
+      list: () => [
+        { status: 'running', session: { header: {} } },
+        { status: 'running', session: { header: { parentSession: 'root-1' } } },
+        { status: 'idle', session: { header: {} } },
+      ],
+    } : undefined,
+  }
+  assert.equal(activeSessionCount(ctx), 1)
+})
