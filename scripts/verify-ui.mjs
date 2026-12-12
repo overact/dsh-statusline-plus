@@ -1117,9 +1117,10 @@ async function verifyDockExtension(folder, errors) {
 // A page whose prices moved while its wording did not. The wording check calls that
 // "match"; the numeric one must speak up, because the estimate would keep using the
 // old card.
-async function verifyPeakRates(folder) {
+async function verifyPeakRates(folder, errors) {
   const page = await browser.newPage({ viewport: { width: 900, height: 1000 } })
   page.setDefaultTimeout(8000)
+  page.on('pageerror', error => errors.push('peak-rates: ' + error.message))
   try {
     await mountResponsiveFixture(page, { peakRates: 'price' })
     const dot = page.locator('#fixture-footer .slp-peak-dot-btn')
@@ -1142,9 +1143,10 @@ async function verifyPeakRates(folder) {
 // A provider already configured on DSH's Models page: the settings card offers to
 // read that connection instead of asking for it twice. The route is mocked, so this
 // asserts the wiring and that the form is filled, not DSH's own settings.
-async function verifyProviderFill(folder) {
+async function verifyProviderFill(folder, errors) {
   const page = await browser.newPage({ viewport: { width: 900, height: 1200 } })
   page.setDefaultTimeout(8000)
+  page.on('pageerror', error => errors.push('provider-fill: ' + error.message))
   try {
     await mountResponsiveFixture(page, { overrides: { providers: [{ id: 'deepseek', label: 'DeepSeek', enabled: true }] } })
     // The settings section is mounted more than once by the fixture; only the one
@@ -1171,9 +1173,10 @@ async function verifyProviderFill(folder) {
 // The bundle checks the host's interface version on boot. A mismatch is the one
 // state that explains "everything renders less after an update", so it must be
 // visible in Settings instead of only in the console.
-async function verifyHealth(folder) {
+async function verifyHealth(folder, errors) {
   const page = await browser.newPage({ viewport: { width: 900, height: 900 } })
   page.setDefaultTimeout(8000)
+  page.on('pageerror', error => errors.push('health: ' + error.message))
   try {
     await mountResponsiveFixture(page, { wire: 999 })
     const banner = page.locator('.slp-health')
@@ -1185,6 +1188,7 @@ async function verifyHealth(folder) {
     await banner.screenshot({ path: screenshot, animations: 'disabled' })
     // Agreeing halves show nothing at all.
     const clean = await browser.newPage({ viewport: { width: 900, height: 900 } })
+    clean.on('pageerror', error => errors.push('health-clean: ' + error.message))
     try {
       await mountResponsiveFixture(clean, { wire: 2 })
       await clean.waitForTimeout(400)
@@ -1194,9 +1198,10 @@ async function verifyHealth(folder) {
   } finally { await page.close() }
 }
 
-async function verifyContextSplit(folder) {
+async function verifyContextSplit(folder, errors) {
   const page = await browser.newPage({ viewport: { width: 768, height: 900 } })
   page.setDefaultTimeout(8000)
+  page.on('pageerror', error => errors.push('context-split: ' + error.message))
   try {
     await mountResponsiveFixture(page, { dockData: true, tokenUsage: true,
       overrides: { showContext: true, showGit: false, showTps: false } })
@@ -1265,10 +1270,10 @@ try {
   if (!opts.live && ['all', 'mobile'].includes(opts.panel)) checks.push(await verifyMobile(page, folder))
   if (!opts.live && ['all', 'restart'].includes(opts.panel)) checks.push(await verifyRestart(page, folder))
   if (!opts.live && ['all', 'reset'].includes(opts.panel)) checks.push(await verifyReset(page, folder))
-  if (!opts.live && ['all', 'cost'].includes(opts.panel)) checks.push(await verifyContextSplit(folder))
-  if (!opts.live && ['all', 'responsive'].includes(opts.panel)) checks.push(await verifyHealth(folder))
-  if (!opts.live && ['all', 'responsive'].includes(opts.panel)) checks.push(await verifyProviderFill(folder))
-  if (!opts.live && ['all', 'responsive'].includes(opts.panel)) checks.push(await verifyPeakRates(folder))
+  if (!opts.live && ['all', 'cost'].includes(opts.panel)) checks.push(await verifyContextSplit(folder, errors))
+  if (!opts.live && ['all', 'responsive'].includes(opts.panel)) checks.push(await verifyHealth(folder, errors))
+  if (!opts.live && ['all', 'responsive'].includes(opts.panel)) checks.push(await verifyProviderFill(folder, errors))
+  if (!opts.live && ['all', 'responsive'].includes(opts.panel)) checks.push(await verifyPeakRates(folder, errors))
   if (errors.length || !opts.live && network) throw new Error(errors.join('; ') || 'Offline fixture made a network request')
   if (opts.live && await page.evaluate(() => window.slpModules.entries.state.getSnapshot().failures.length)) throw new Error('Native module loader reported failures')
   const report = { ok: true, mode: opts.live ? 'live' : 'fixture', durationMs: Math.round(performance.now() - started), checks, errors: 0 }

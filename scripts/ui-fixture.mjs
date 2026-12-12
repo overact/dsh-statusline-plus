@@ -33,7 +33,7 @@ export async function installHostModules(page, { hostAnchor = true } = {}) {
 export async function mountFixture(page, hostOptions) {
   await page.clock.install()
   await page.setContent(`<!doctype html><html lang="en"><head><style>
-    :root{--dsw-alias-label-primary:#111;--dsw-specific-menu:#fcfdfeb3;--dsw-alias-bg-overlay:#e9ecf2;--dsw-menu-backdrop-filter:blur(40px) saturate(150%);--dsw-alias-label-secondary:#555;--dsw-alias-label-tertiary:#777;--dsw-alias-bg-overlay:#fff;--dsw-alias-bg-layer-1:#fff;--dsw-alias-bg-layer-2:#fafafa;--dsw-alias-border-l1:#ddd;--dsw-alias-border-l2:#ccc;--dsw-alias-brand-primary:#4d6bfe;--dsw-alias-state-business-primary:#4d6bfe;--dsw-alias-state-success-primary:#3f9b6a;--dsw-alias-state-warn-primary:#d97706;--dsw-alias-state-warn-label:#b45309;--dsw-alias-state-error-primary:#d92d20;--dsw-alias-interactive-bg-hover:#0000000d}
+    :root{--dsw-alias-label-primary:#111;--dsw-specific-menu:#fcfdfeb3;--dsw-alias-bg-overlay:#e9ecf2;--dsw-menu-backdrop-filter:blur(40px) saturate(150%);--dsw-alias-label-secondary:#555;--dsw-alias-label-tertiary:#777;--dsw-alias-bg-layer-1:#fff;--dsw-alias-bg-layer-2:#fafafa;--dsw-alias-border-l1:#ddd;--dsw-alias-border-l2:#ccc;--dsw-alias-brand-primary:#4d6bfe;--dsw-alias-state-business-primary:#4d6bfe;--dsw-alias-state-success-primary:#3f9b6a;--dsw-alias-state-warn-primary:#d97706;--dsw-alias-state-warn-label:#b45309;--dsw-alias-state-error-primary:#d92d20;--dsw-alias-interactive-bg-hover:#0000000d}
     body{font:14px sans-serif;margin:0}#shell{position:fixed;left:56px;right:8px;bottom:24px;height:340px;overflow:auto}
     #root{position:absolute;bottom:16px;left:16px;right:16px}
   </style></head><body><div id="shell"><div id="root"></div></div></body></html>`)

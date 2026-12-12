@@ -955,10 +955,13 @@ test('the model seat resolves the subscription the header chip would, and nothin
   // than borrowing another subscription's figure.
   assert.equal(h.modelQuotaSource({ provider: 'codex', model: 'gpt-5-codex' }, { ...cfg, showCodexQuota: false }), null)
   assert.equal(h.modelQuotaSource({ provider: 'openai', model: 'gpt-4o' }, cfg), null)
-  const providers = [{ id: 'deepseek', label: 'DeepSeek', enabled: true, match: { providerExact: ['deepseek-account'] } }]
-  const source = h.modelQuotaSource({ provider: 'deepseek-account', model: 'deepseek-v4' }, { ...cfg, providers })
-  assert.equal(source.kind, 'provider')
-  assert.equal(source.key, 'provider:deepseek')
+  const providers = [{ id: 'deepseek', label: 'DeepSeek', enabled: true, match: { providerExact: ['deepseek', 'deepseek-account'] } }]
+  const accountSource = h.modelQuotaSource({ provider: 'deepseek-account', model: 'deepseek-v4' }, { ...cfg, providers })
+  const apiSource = h.modelQuotaSource({ provider: 'deepseek', model: 'deepseek-v4' }, { ...cfg, providers })
+  assert.equal(accountSource.kind, 'provider')
+  assert.equal(accountSource.key, 'provider:deepseek:deepseek-account')
+  assert.equal(apiSource.key, 'provider:deepseek:deepseek')
+  assert.notEqual(accountSource.key, apiSource.key, 'signed-in DeepSeek account and API-key wallet never share a cache key')
   h.unmount()
 })
 
@@ -2669,6 +2672,10 @@ test('update probes follow the job across the bounce and verify the new version'
   assert.equal(rolled.previous, '0.2.2-rc.1')
   assert.deepEqual(h.restartStep(probe(200, { pid: 7, job: { id: 'other', phase: 'installing' } }), 7, '0.2.2', 'j'),
     { step: 'reloading' }, 'another run\'s job is ignored')
+  assert.deepEqual(h.restartStep(probe(200, { pid: 7, phase: 'reloaded', job: { id: 'old', phase: 'healthy' } }), 7, null, null),
+    { step: 'done' }, 'a stale completed update job never shadows a soft reload')
+  assert.deepEqual(h.restartStep(probe(200, { pid: 8, ready: true, phase: 'idle', job: { id: 'old', phase: 'rolled-back', error: 'unhealthy' } }), 7, null, null),
+    { step: 'done' }, 'a stale rolled-back update job never hijacks a plain restart')
 })
 
 test('update progress marks the active, done, skipped and failed steps', () => {
@@ -2689,4 +2696,49 @@ test('update progress marks the active, done, skipped and failed steps', () => {
   assert.deepEqual(states({ phase: 'rolled-back', error: 'profile-reconcile-failed', reconcileSkipped: 'pnpm-not-found' }, 'rolled-back'),
     ['done', 'done', 'skipped', 'pending'])
   assert.equal(h.restartProgressSteps({ phase: 'installing' }, 'updating').active, 'install')
+})
+
+test('reset alerts auto mode stays selected, shows only Grok, and switches back to on', async () => {
+  const h = harness()
+  h.setConfig({ ...config, providers: [], resetAlerts: 'auto', resetAlertKinds: ['codex', 'antigravity', 'claude'] })
+  h.renderComponent(h.SettingsPage)
+  let view = h.renderComponent(h.SettingsPage)
+  const modeButtons = () => descendants(view, node => node.type === 'button' && node.props['data-reset-mode'])
+  const byMode = m => modeButtons().find(node => node.props['data-reset-mode'] === m)
+  assert.equal(byMode('auto').props['aria-pressed'], true)
+  assert.equal(byMode('on').props['aria-pressed'], false)
+  const kindBoxes = descendants(view, node => node.type === 'input' && String(node.props.name || '').startsWith('resetAlertKind:'))
+  assert.deepEqual(kindBoxes.map(node => node.props.name), ['resetAlertKind:grok'], 'auto mode lists only Grok opt-in')
+  byMode('on').props.onClick()
+  h.advance(700); await flush()
+  assert.deepEqual(JSON.parse(JSON.stringify(h.mutations[0])), [{ op: 'set', path: ['resetAlerts'], value: 'on' }])
+  h.unmount()
+})
+
+test('a rejected settings save does not poison later valid edits', async () => {
+  const h = harness()
+  let failNext = true
+  const saved = []
+  h.setConfig({ ...config, providers: [], showDeepseekPeak: true })
+  h.setScope({
+    getSnapshot: () => ({ writable: true, value: { ...config, providers: [], showDeepseekPeak: true } }),
+    subscribe: () => () => {},
+    mutate: async ops => {
+      if (failNext) { failNext = false; return false }
+      saved.push(ops)
+      return true
+    },
+  })
+  h.renderComponent(h.SettingsPage)
+  let view = h.renderComponent(h.SettingsPage)
+  const urlInput = descendants(view, node => node.type === 'input' && node.props.name === 'usageUrl')[0]
+  urlInput.props.onChange({ target: { value: 'https://evil.example/usage' } })
+  h.advance(700); await flush()
+  view = h.renderComponent(h.SettingsPage)
+  const peakToggle = descendants(view, node => node.type === 'input' && node.props.name === 'showDeepseekPeak')[0]
+  peakToggle.props.onChange({ target: { checked: false } })
+  h.advance(700); await flush()
+  assert.equal(saved.length, 1, 'unrelated edit saves cleanly after a rejected edit')
+  assert.deepEqual(JSON.parse(JSON.stringify(saved[0])), [{ op: 'set', path: ['showDeepseekPeak'], value: false }])
+  h.unmount()
 })

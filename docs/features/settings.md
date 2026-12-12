@@ -83,8 +83,9 @@ for one route, read through `settings.describe()`:
 - An unknown route answers `no-settings`. The plugin never fills a form from another
   provider's settings.
 
-The button only fills the form. Nothing is written to the profile, and the user still
-saves. `lib/provider-defaults.js` is pure; the route is a thin wrapper around it.
+The button only fills the provider card's `apiKeyEnv` field (provider endpoints stay fixed
+per preset). Nothing is written to the profile, and the user still saves.
+`lib/provider-defaults.js` is pure; the route is a thin wrapper around it.
 
 ## Tests
 
