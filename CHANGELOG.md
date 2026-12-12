@@ -1,5 +1,12 @@
 # Release notes
 
+## 0.2.4
+
+- **DSH 0.2.2+ / 0.3.0-alpha compatibility:** Added official pricing namespaces for MiniMax, Xiaomi, Meta and Ant Ling; set `summary: false` and cached views on session projections; filtered subagents in `agents.list()` fallback; added `readEvents()` fallback for live sessions; and fixed prerelease semver checks in `enginesAllow` / `compareVersions`.
+- **Update & restart fixes:** Forwarded `profile` on DSH self-updates so profile reconciliation runs, unlocked wedged updates on watchdog failure, and prevented stale update job files from hijacking Reload / Restart flows.
+- **Quota & settings fixes:** Separated `deepseek` and `deepseek-account` client cache keys, fixed Reset Alerts `auto` mode selection and switching, kept a rejected settings edit from poisoning later saves, unified popover surfaces, and hardened CPA / Magpie / OpenCode / SSRF edge cases.
+- **Performance & UI smoothness:** Made today-spend corpus walks async with per-session subtotal caching, added early-exit frame scanning for `session-model`, stopped redundant SSH `git rev-parse` parent walks, removed per-frame popover `rAF` polling, batched bottom-bar layout reads/writes, and moved the sidebar update pulse animation to the compositor.
+
 ## 0.2.3
 
 **Fixes.** A plugin update no longer asks for a page reload, the cost line is only asked for while its panel is visible, and the model picker's wheel bridge survives hot updates. The `session-model` fallback no longer blocks the Host, a quota chip retracts its own reset-notice drawer, and the remaining data routes answer `disabled` when the plugin is switched off.
