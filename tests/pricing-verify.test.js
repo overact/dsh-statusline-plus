@@ -48,6 +48,14 @@ test('a changed discount is caught even when every leg still halves', () => {
   const result = verifyOfficialRates(text, RATES)
   assert.equal(result.status, 'changed')
   assert.deepEqual(result.changes, [{ what: 'discount', from: 0.5, to: 0.4 }])
+  // Moving both the prose and the off-peak table legs to 40% is also a real change, not implausible.
+  const bothMoved = text
+    .replace('<td>0.02元</td>', '<td>0.016元</td>')
+    .replace('<td>1元</td>', '<td>0.8元</td>')
+    .replace('<td>4元</td>', '<td>3.2元</td>')
+  const movedResult = verifyOfficialRates(bothMoved, RATES)
+  assert.equal(movedResult.status, 'changed')
+  assert.deepEqual(movedResult.changes, [{ what: 'discount', from: 0.5, to: 0.4 }])
 })
 
 test('columns are mapped by model name, so a reordered page is not a price change', () => {

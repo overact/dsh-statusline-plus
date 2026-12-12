@@ -185,4 +185,42 @@ test('an attempt followed by a message for the same step is not billed twice', (
   // A retry has no source of its own: it is billed at the route that was in force.
   const header = { type: 'request/header', seq: 0, time: Date.now(), data: { header: { config: { provider: 'deepseek', model: 'deepseek-flash' } } } }
   assert.deepEqual(billableEvents([header, ATTEMPT(1, 7)], 0)[0].route, { provider: 'deepseek', model: 'deepseek-flash' })
+  // Partial source missing model falls back to the request header route instead of turning unpriced.
+  const partialMsg = { type: 'assistant/message', seq: 1, time: Date.now(), data: { turn: 1, step: 2, message: { source: { provider: 'deepseek' } }, usage: { inputTokens: 100, outputTokens: 10 } } }
+  assert.deepEqual(billableEvents([header, partialMsg], 0)[0].route, { provider: 'deepseek', model: 'deepseek-flash' })
+})
+
+test('todaySpend tries dirName first, falls back when null, and caches unchanged sessions', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'slp-today-null-'))
+  try {
+    const id = '11111111-1111-4111-8111-111111111111'
+    const dir = join(root, 'proj', 'session-' + id)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'session.v4.jsonl'), '\n')
+    const now = new Date(2026, 11, 12, 12, 0, 0).getTime()
+    const seen = []
+    const query = {
+      readSession: async requested => {
+        seen.push(requested)
+        if (requested === 'session-' + id) return null
+        return {
+          inheritedEventCount: 0,
+          events: [
+            { type: 'request/header', seq: 0, time: now, data: { header: { config: { provider: 'deepseek', model: 'deepseek-flash' } } } },
+            { type: 'assistant/message', seq: 1, time: now, data: { turn: 1, step: 1, stream: [{ time0: now }], usage: { inputTokens: 1000000, outputTokens: 0 } } },
+          ],
+        }
+      },
+    }
+    const sessionCache = new Map()
+    const first = await todaySpend({ query, root, now, sessionCache, schedule: { windows: [], holidays: {} } })
+    assert.deepEqual(seen, ['session-' + id, id], 'tries on-disk dirName first, then falls back on null')
+    assert.equal(first.counted, 1)
+    assert.equal(first.skipped, 0)
+    assert.ok(first.cnyUnits > 0)
+    // Second call with unchanged file reuses the cached session subtotal without re-reading.
+    const second = await todaySpend({ query, root, now, sessionCache, schedule: { windows: [], holidays: {} } })
+    assert.equal(seen.length, 2, 'unchanged session is served from sessionCache')
+    assert.equal(second.cnyUnits, first.cnyUnits)
+  } finally { rmSync(root, { recursive: true, force: true }) }
 })

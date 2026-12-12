@@ -229,3 +229,23 @@ test('native DeepSeek rates take the one tariff of the request, like the CNY fal
   assert.equal(quoteCatalogUsage(card, usage, units, 'peak').units / units, 1.506)
   assert.equal(quoteCatalogUsage(card, usage, units, 'offPeak').units / units, 0.753)
 })
+
+test('official namespaces include minimax, xiaomi, meta and ant-ling', () => {
+  const catalog = createPricingCatalog([
+    { provider: 'minimax', model: 'MiniMax-M2.7-highspeed', cost: { input: 0.6, output: 2.4, cacheRead: 0.06, cacheWrite: 0 } },
+    { provider: 'xiaomi', model: 'mimo-v2.6-pro', cost: { input: 0.5, output: 1.5, cacheRead: 0.05, cacheWrite: 0 } },
+    { provider: 'meta', model: 'muse-ember-1.0', cost: { input: 0.4, output: 1.2, cacheRead: 0.04, cacheWrite: 0 } },
+    { provider: 'ant-ling', model: 'Ling-2.6-1T', cost: { input: 0.3, output: 0.9, cacheRead: 0.03, cacheWrite: 0 } },
+  ])
+  for (const [model, vendor] of [
+    ['MiniMax-M2.7-highspeed', 'minimax'],
+    ['mimo-v2.6-pro', 'xiaomi'],
+    ['muse-ember-1.0', 'meta'],
+    ['Ling-2.6-1T', 'ant-ling'],
+  ]) {
+    const entry = catalog.resolve({ model })
+    assert.ok(entry, model + ' is priced')
+    assert.equal(entry.source, 'official')
+    assert.equal(entry.vendor, vendor)
+  }
+})

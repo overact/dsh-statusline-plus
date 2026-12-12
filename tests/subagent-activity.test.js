@@ -94,3 +94,12 @@ test('the child list stays bounded and evicts a settled child before a running o
   assert.equal(f.view.children.some(child => child.id === 'settled'), false)
   assert.equal(f.view.children[0].id, 'running-0')
 })
+
+test('subagent projection omits summary and preserves view reference across unchanged folds', () => {
+  const projection = createSubagentActivityProjection()
+  assert.equal(projection.wire.summary, false)
+  const initial = projection.init({}, 0)
+  const firstView = projection.wire.view(initial)
+  const unchanged = projection.apply(initial, { type: 'assistant/message', seq: 0, time: 100, data: {} })
+  assert.equal(Object.is(firstView, projection.wire.view(unchanged)), true, 'unchanged fold reuses the same view reference')
+})

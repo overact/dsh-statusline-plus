@@ -21,10 +21,11 @@ any wording.
 The model identity selects the card, whatever the route provider, gateway prefix or display
 name. Two catalogs are indexed by identity:
 
-- **official** — the eight vendor namespaces in `OFFICIAL_PROVIDERS`. A vendor namespace is
-  trusted for its own models only: a model whose vendor is known and different (Mistral
-  listing GLM or DeepSeek, Bedrock listing Claude) is skipped, because that card is a channel
-  price.
+- **official** — the vendor namespaces in `OFFICIAL_PROVIDERS` (OpenAI, Anthropic, Google,
+  Z.ai, Moonshot, DeepSeek, xAI, Mistral, MiniMax, Xiaomi, Meta and Ant Ling). A vendor
+  namespace is trusted for its own models only: a model whose vendor is known and different
+  (Mistral listing GLM or DeepSeek, Bedrock listing Claude) is skipped, because that card is
+  a channel price.
 - **openrouter** — a resale reference for models without a first-party card.
 
 Every other pi-ai namespace (cloud marketplaces, coding plans, token plans) is a channel
