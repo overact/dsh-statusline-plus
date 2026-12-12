@@ -57,7 +57,9 @@ reconcile that throws means the replaced plugin may not be running.
 
 ### After a reload
 
-`planAfterReload(outcome, canRestart, active)` decides:
+`planAfterReload(outcome, canRestart, active)` decides (`active` comes from
+`activeSessionCount`, which prefers `agents.roots()` and filters out child/subagent
+sessions via `parentSession` when falling back to `agents.list()`):
 
 - `done`: the soft reload covered everything;
 - `restart`: a restart is needed and no session is running a turn, so it restarts at once;
@@ -195,7 +197,9 @@ reported as a failed restart. A real non-zero exit still becomes `failed` with r
 ## Progress state
 
 `restart.status()` carries `soft`, `full`, `unit`, `pid`, `hostVersion`, `profile`, the
-run phase, the active-session count and the current `job`. `restartStep` maps a probe:
+run phase, the active-session count and the current `job`. `restartStep` maps a probe
+(reading `data.job` only during an update flow — when `expectedVersion` or `jobId` is set —
+so an old job file on disk cannot hijack a subsequent Reload or Full restart probe):
 
 - same pid: follow the Host phase (`reloading`, `reloaded` → done, `confirm`, `manual`,
   `updating`, `restarting`, `failed`) and, during an update, the job phase (`queued` or
@@ -210,7 +214,8 @@ run phase, the active-session count and the current `job`. `restartStep` maps a 
 `runRestart` reads the pid, posts, then probes every 250 ms for 15 s and every second after
 that. The update deadline is 15 minutes, long enough for stop, npm, profile reconcile,
 start and rollback. `restartProgressSteps` is the pure four-step map used by the panel and
-by the client tests.
+by the client tests; it preserves terminal probe steps (`stale-version`, `refused`,
+`failed`, `rolled-back`) so a stale job phase rule cannot overwrite them.
 
 ## Settings
 
@@ -230,7 +235,11 @@ The public phases are `idle`, `reloading`, `reloaded`, `confirm`, `manual`, `upd
 `restarting`, `failed` (reason `systemctl` or `update-<code>`), and the update job's
 `queued`/`stopping`/`installing`/`reconciling`/`starting`/`verifying`/`healthy`/
 `rolling-back`/`rolled-back`/`failed`. A refused or failed service call releases the lock
-so the user can retry.
+so the user can retry. `restartState()` also tracks `jobId`, and `reconcileJobLock` runs
+on both `status()` and `request()`: if the transient helper fails to start and the
+watchdog writes a terminal `failed` or `rolled-back` job for that `jobId` while the Host
+stays alive, the in-memory `updating` lock transitions to `failed` instead of staying
+wedged in `409 in-progress`.
 
 After a self-update of this plugin whose hot apply failed, the settings header's "Restart
 to apply" opens the same dialog where a full restart is available, and stays disabled

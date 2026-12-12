@@ -114,8 +114,10 @@ Shape sources: durandom/token-burn and steipete/CodexBar (Claude), raycast/exten
 - Independent check: `agy -p /usage --output-format json` prints the same
   groups and percentages. Compare the Gemini weekly/5h pair, not just the
   Claude/GPT pair.
-- Read-only: a 401 is reported as `auth`. The plugin does not refresh the token or
-  write to the CPA file, because that file belongs to CPA.
+- Read-only: a 401 is reported as `auth`. Both `readAllCredentials` and
+  `readSelectedCredential` (`lib/cpa-credentials.js`) require a non-empty string
+  `access_token`; CPA files carrying only `refresh_token` are skipped, because the
+  plugin never refreshes tokens or writes to files owned by CPA.
 
 ## Codex
 
@@ -143,10 +145,14 @@ Shape sources: durandom/token-burn and steipete/CodexBar (Claude), raycast/exten
 - Antigravity names: `Gemini · 5 hours`, `Gemini · 7 days`,
   `Claude & GPT · 5 hours`, `Claude & GPT · 7 days`. Starter accounts may list
   per-model rows alongside the aggregate pair; the parser only takes the
-  aggregate names above. The parser accepts both the `antigravity` and `agy-cli`
-  providers, so the local agy CLI is not a second, empty subscription.
-- Codex names: `5 hours`, `7 days`; the parser sorts by the length parsed from
-  the name, shortest first.
+  aggregate names above. Both `parseMagpieAntigravity` and `parseMagpieCodex`
+  match `provider` case-insensitively and skip rows with `row.error`.
+  `parseMagpieAntigravity` accepts both `antigravity` and `agy-cli` (so the local
+  agy CLI is not a second, empty subscription) and assigns unique `fileName` keys
+  (`magpie`, `magpie#2`, …) to multiple unnamed rows so accounts never collide.
+- Codex names: `5 hours`, `7 days`; `parseMagpieCodex` scans all matching `codex`
+  rows to pick the first usable row with windows, sorting windows by parsed
+  length, shortest first.
 - Any provider is accepted. `parseMagpieSubscriptions` assumes no names, so each
   user's list works as it is. A row with `error` or no measured window is left out.
   Several accounts of one provider stay separate: the chip and headline use the
@@ -166,7 +172,9 @@ Shape sources: durandom/token-burn and steipete/CodexBar (Claude), raycast/exten
   `Credits 100%` while the pool still had credits — the total was the third
   window and never reached the chip. The total is matched by arithmetic, not by
   its name, so a service that renames it still works; a row whose windows are
-  independent limits has no such sum and is unchanged.
+  independent limits has no such sum and is unchanged. `orderedWindows` caps
+  `row.windows` to `MAX_SUBSCRIPTION_WINDOWS` (12) before checking
+  `creditAggregate`.
 - `magpie-quota` answers one subscription by `id` (a model namespace or gateway
   provider, exact name first, then a `-` prefix either way) or the whole list.
 - Selection is described in **Reading order**.
@@ -241,6 +249,11 @@ Shape sources: durandom/token-burn and steipete/CodexBar (Claude), raycast/exten
   resetsAt }`. `percent` is **used** percent (0–100), not remaining; this
   matches `pi-opencode-go-usage`, an independent consumer of the same
   endpoint.
+- `fetchUsage` throws `invalid-response` when `payload.usage` is missing or not
+  an object, and maps a non-caller `AbortError` to `timeout`. Across direct
+  provider parsers (`lib/quota-providers.js`), `providerWindowsFromParse` rejects
+  `usedPercent` outside `0–100`, and multi-endpoint fallback preserves error
+  priority `auth` > `invalid-response` > `network`.
 
 ## OpenRouter
 

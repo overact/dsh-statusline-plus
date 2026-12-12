@@ -114,9 +114,10 @@ rail and the chip name the same subscription.
 
 ## Requests
 
-`modelQuotaStore` keeps one result per subscription key (`provider:<id>`, `codex`,
-`claude`, `antigravity`, `opencode`, `magpie:<id>`), so four Claude models in the
-picker are one request. The store answers from cache for `quotaTtlMs(cacheTtlMs)`
+`modelQuotaStore` keeps one result per subscription key (`provider:<id>:<modelProvider>`
+when `model.provider` is present — keeping `deepseek` and `deepseek-account` separate —
+otherwise `provider:<id>`, `codex`, `claude`, `antigravity`, `opencode`, `magpie:<id>`),
+so four Claude models in the picker are one request. The store answers from cache for `quotaTtlMs(cacheTtlMs)`
 and backs off through `quotaRetryMs(error)` (15 s, 60 s for `rate-limit`), the same
 policy as the chip and behind the Host's own error cache. Rows fetch when the picker opens; the button fetches on mount. Agent steps do not
 invalidate the store: re-rendering the picker inside the cache window asks nothing, and
@@ -164,12 +165,14 @@ on) are in the Header group of the settings page and in `RESET_KEYS`.
   `verify-ui --panel modelbar`.
 - **The bridge is owned by the menu node, not by the row.** The listeners belong to a
   scroller the Host owns and that outlives the label component, so they are not removed on
-  unmount: the next row reuses the binding. The disposer is parked on that node under
+  row unmount: the next row reuses the binding. The disposer is parked on that node under
   `Symbol.for('dsh.statusline-plus.modelScroll')` instead of a module-level `WeakSet`,
   because `client-hmr` re-evaluates this bundle (a fresh `WeakSet`) while the Host's menu
   DOM survives. Before that, every hot update stacked another `pointermove`/`wheel`/`scroll`
   set on the same scroller and one wheel tick dispatched N synthetic mousemoves. A reload
-  now disposes the previous binding before installing its own.
+  disposes the previous binding before installing its own, active disposers are tracked in
+  `modelScrollDisposers` and torn down by `disposeModelMenuScrolls()` when the plugin
+  unloads, and the cached row ref (`last`) is cleared after wheel idle and on dispose.
 
 ## Contrast: a reading must beat an absent reading
 

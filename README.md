@@ -19,7 +19,7 @@ Screenshots show the real components with sample data inside a simplified DSH wi
 dsh plugin --profile web add dsh-statusline-plus
 ```
 
-Requires DSH **0.2.0-rc.2 or later**, with no upper bound, so a DSH upgrade never disables the plugin. Tested on **0.2.0-rc.2**, **0.2.1-rc.2**, **0.2.2-rc.3** and the Windows Desktop build (**0.2.1-rc.3**).
+Requires DSH **0.2.0-rc.2 or later**, with no upper bound, so a DSH upgrade never disables the plugin. Tested on **0.2.0-rc.2**, **0.2.1-rc.2**, **0.2.2-rc.3**, **0.2.2-rc.5** and the Windows Desktop build (**0.2.1-rc.3**), and adapted for **0.3.0-alpha**.
 
 The same release is published as a GitHub Release tarball for pinned and offline installs:
 
@@ -116,7 +116,7 @@ Open **DSH Web → Settings → Statusline**. Settings are saved under `statusli
 | `quotaSources` | `{}` | Per-subscription source pin, e.g. `{ "codex": "cpa" }`, set in each source card. With none set: Magpie, then CPA, then the official tool's login file (read only, never refreshed). A pinned source has no fallback. See [sources](docs/features/quota/sources.md) |
 | `codexAccount`, `antigravityAccount` | `''` | CPA account id to read that subscription from, instead of the account the tool logged in with. `''` follows the login file |
 | `apiKeyEnv` | `OPENCODE_GO_API_KEY` | Credential **reference** for the OpenCode Go usage endpoint, never a literal key |
-| `usageUrl` | `https://opencode.ai/zen/go/v1/usage` | Override the OpenCode Go usage endpoint; an internal host is rejected |
+| `usageUrl` | `https://opencode.ai/zen/go/v1/usage` | Fixed official OpenCode Go usage endpoint (other URLs are rejected) |
 | `providers` | Built-in sources | Credential references, source switches, low-balance thresholds and endpoint overrides |
 
 **Credentials.** Settings hold the names of environment variables, never keys, and keys stay on the Host. DeepSeek reuses `DEEPSEEK_API_KEY` for API-key models (`deepseek`, `deepseek-official`); Kimi uses `KIMI_API_KEY`; Z.ai and Zhipu use `ZAI_API_KEY` and `ZAI_CODING_CN_API_KEY`. Other sources use their existing Host credentials or account integrations.
@@ -125,13 +125,13 @@ Open **DSH Web → Settings → Statusline**. Settings are saved under `statusli
 
 ## Limits
 
-- **Quota refresh.** Results are cached; expiry alone never polls. A network failure retries at most three times (after 15/30/60 s), a rate limit after 60/120/240 s. Going offline pauses recovery; coming online, a visible page, a new step or a manual refresh starts a fresh cycle. Earlier data stays visible during retries; credential and invalid-response errors wait for a fix. Requests use a plugin-owned connection pool with a 5-second connect window, bounded by the request timeout (Codex: 15 s), and leave the Host's network defaults unchanged. Unknown values stay unknown, never zero.
+- **Quota refresh.** Results are cached; expiry alone never polls. A `network`, `timeout` or `busy` failure retries at most three times (after 15/30/60 s), a rate limit after 60/120/240 s. Going offline pauses recovery; coming online, a visible page, a new step or a manual refresh starts a fresh cycle. Earlier data stays visible during retries; credential and invalid-response errors wait for a fix. Requests use a plugin-owned connection pool with a 5-second connect window, bounded by the request timeout (Codex: 15 s), and leave the Host's network defaults unchanged. Unknown values stay unknown, never zero.
 - **Model seat.** The rail reads the same source as the header chip: the window that blocks first, one subscription per model, and a balance amount instead of a proportion. Picker rows ask once per subscription.
 - **Cost** is an estimate from actual usage and the vendor's public API prices, including cache rates where known, with one tariff per request. Subscriptions use the same reference prices. Pricing matches the model ID after the final `/`; DeepSeek plan, snapshot and tier spellings fold to the standard Flash/Pro card, and other unknown models stay unpriced. USD and CNY are kept separate. It excludes child sessions, inherited fork history and extra fees, and is not an account charge.
 - **Context.** The CTX panel counts requests that had prompt input but no cache read. It is a request count, not tokens; a provider that never reports cache makes every request count.
 - **Git.** Nothing shows outside a repository. When Git cannot read one, the chip shows `⎇ ?` with the reason in its tooltip, and a click retries; the plugin never changes Git config. With too many untracked files the untracked count reads `??` and the rest still shows.
 - **Speed and activity.** TPS distinguishes character estimates from settled output-token rates, and is measured only while a page watches the session. Tool durations include approval and waiting. Subagents shows direct children; stopped does not imply success. External children (Claude Code, Codex) take their state from the parent's settlement record.
-- **Schedules.** Provider APIs and price catalogs can change. DeepSeek's calendar has a built-in 2025–2026 fallback, and a fetched holiday-cn calendar wins where published. The official pricing page is only a change detector.
+- **Schedules.** Provider APIs and price catalogs can change. DeepSeek's calendar has a built-in 2026–2027 fallback, and a fetched holiday-cn calendar wins where published. The official pricing page is only a change detector.
 
 ## Development
 
@@ -142,7 +142,7 @@ npm run verify:all
 npm run screenshots          # regenerates docs/images from sample data
 ```
 
-Pass the files you changed. `--ui` picks a browser panel (`cost`, `subagents`, `chip`, `magpie-accounts`, `mobile`, `modelbar`, `restart`, `responsive`, or `none`), `--style-only` is for CSS-only edits, and `--plan` previews the selection. Run `verify:all` once at the end. `npm run check` and `npm test` are also available; `DSH_PACKAGE_DIR` selects an installed DSH runtime for integration tests.
+Pass the files you changed. `--ui` picks a browser panel (`cost`, `subagents`, `chip`, `modelbar`, `restart`, `reset`, `responsive`, `auto`, `all`, or `none`), `--style-only` is for CSS-only edits, and `--plan` previews the selection. Run `verify:all` once at the end. `npm run check` and `npm test` are also available; `DSH_PACKAGE_DIR` selects an installed DSH runtime for integration tests.
 
 ```sh
 npm run dev:runtime        # does the active profile HMR-watch this checkout's lib/?
@@ -175,7 +175,7 @@ DSH 网页端（`dsh web`）状态行：会话顶栏显示账号余额、套餐�
 dsh plugin --profile web add dsh-statusline-plus
 ```
 
-需要 DSH 0.2.0-rc.2 或更高版本，不设上限，升级 DSH 不会让插件被跳过；已在 0.2.0-rc.2、0.2.1-rc.2、0.2.2-rc.3 与 Windows 桌面版（0.2.1-rc.3）上测试。也可以用上文的 GitHub Release 安装包固定版本或离线安装。插件自带预构建文件和注册配置；启用 HMR 后，插件启停与设置实时生效，刷新浏览器即可。安装或升级提示 `restart-required` 时，才需等待无活跃会话后重启。旧版手动安装请先移除 `@local/dsh-statusline-plus` 注册行和依赖，避免重复注册。
+需要 DSH 0.2.0-rc.2 或更高版本，不设上限，升级 DSH 不会让插件被跳过；已在 0.2.0-rc.2、0.2.1-rc.2、0.2.2-rc.3、0.2.2-rc.5 与 Windows 桌面版（0.2.1-rc.3）上测试，并已适配 0.3.0-alpha。也可以用上文的 GitHub Release 安装包固定版本或离线安装。插件自带预构建文件和注册配置；启用 HMR 后，插件启停与设置实时生效，刷新浏览器即可。安装或升级提示 `restart-required` 时，才需等待无活跃会话后重启。旧版手动安装请先移除 `@local/dsh-statusline-plus` 注册行和依赖，避免重复注册。
 
 ### 功能
 
@@ -208,7 +208,7 @@ dsh plugin --profile web add dsh-statusline-plus
 
 ### 说明
 
-- **额度刷新：** 结果有缓存，到期本身不会轮询。网络失败最多自动重试 3 次（15／30／60 秒），限流等待 60／120／240 秒；断网暂停，网络恢复、页面重新可见、新步骤或手动刷新会开启新一轮。重试期间保留已有数据；凭据与响应格式错误不自动重试。未知值不显示成零。
+- **额度刷新：** 结果有缓存，到期本身不会轮询。网络失败、超时或宿主繁忙最多自动重试 3 次（15／30／60 秒），限流等待 60／120／240 秒；断网暂停，网络恢复、页面重新可见、新步骤或手动刷新会开启新一轮。重试期间保留已有数据；凭据与响应格式错误不自动重试。未知值不显示成零。
 - **费用：** 按实际用量与厂商公开 API 单价估算，每个请求只用一种费率，不代表实际扣款，不含子代理与额外费用；人民币和美元分别累计。DeepSeek 的套餐、快照与订阅价档写法归一到标准 Flash/Pro 价格，其他未知模型不估价。
 - **上下文：** CTX 面板在“缓存读取”后显示未命中缓存的请求数；这是请求数，不是 token 数。
 - **Git：** 不在仓库内时不显示；git 无法读取仓库时显示 `⎇ ?`，悬停看原因，点击重试，插件不会修改 git 配置；未跟踪文件过多时未跟踪数显示 `??`。

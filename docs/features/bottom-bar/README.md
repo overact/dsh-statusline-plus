@@ -32,17 +32,22 @@ Settings: `componentOrder`, `hideBottomOnNarrow`, and each component's `show*` s
 - **Narrow screens.** With `hideBottomOnNarrow`, the row unmounts at an input width of
   480 px or less, which also stops its client activity. It measures the sibling
   `[data-composer-card]`, because the dock shrinks to its contents and would latch the
-  row hidden. A hidden probe survives suppression so a resize can restore the row.
-  Header quotas and native stats stay.
+  row hidden. `StatusPanel` stores only the threshold boolean `narrow` (`<= 480`) rather
+  than pixel width, so continuous resizing does not re-render the dock per pixel. A hidden
+  probe survives suppression so a resize can restore the row. Header quotas and native
+  stats stay.
 - **Two lines for the whole area.** The plugin row and the Host's official stats share one
   two-line budget; the plugin never hides host content. The official area is measured from
   its text line boxes. With two or more official lines the plugin row stands down, so the
   area stays at two lines. With one official line the plugin row gets one line. With no
   official stats it gets two. The plugin row marks groups past its allowance with
   `data-overflow="true"` and removes them from flow, and a zero-height flex break balances a
-  lone second-line group when two plugin lines are allowed. At ≤480px it also reserves 76px
-  for a direct native `<span>` so a one-line official reading can share the plugin's first
-  line.
+  lone second-line group when two plugin lines are allowed (if rebalancing would push past
+  two lines, the break hides without marking the group overflowed). `useWrapMarkers`
+  coalesces `ResizeObserver` callbacks into one `requestAnimationFrame`, batches DOM reads
+  before attribute writes, and lazily measures `charAdvance()` only when a child declares
+  `data-min-columns > 0`. At ≤480px it also reserves 76px for a direct native `<span>` so a
+  one-line official reading can share the plugin's first line.
 - **Git on narrow screens.** At ≤480px the repository path shrinks to 5em and fades its
   right edge; branch and counts keep priority. At ≤360px the path is hidden entirely.
 - **Touch targets.** On coarse pointers and ≤480px, small buttons get a 32px minimum and
@@ -132,8 +137,8 @@ needing a new projection also needs a sample there.
 
 ## One floating surface
 
-Every popover here — the hover peek, a details panel, the reset drawer — is painted
-from three variables declared on `.slp-root`:
+Every popover here — the hover peek, a details panel, the reset drawer and settings ⓘ
+hints (`.slp-hint::after`) — is painted from three variables declared on `.slp-root`:
 
 ```
 --slp-surface        var(--dsw-specific-menu, var(--dsw-alias-bg-overlay))

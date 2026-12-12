@@ -42,6 +42,8 @@ docs/
 |   |-- reset-alerts.md       Provider-wide reset notices
 |   |-- bottom-bar/           Composer row: layout, then one page per component
 |   |-- settings.md           Settings page
+|   |-- health.md             Health banner: wire mismatch, crashed slot entries
+|   |-- i18n.md               UI language, locale dictionaries, live switch
 |   |-- self-update.md        Update button
 |   `-- restart.md            Reload, restart and DSH update
 |-- extending/README.md       Guide for other plugins adding bottom-row items
@@ -65,4 +67,4 @@ environments, including the ones below.
   emails or real account data.
 
 Choose checks with `npm run verify -- --files <paths>`; commands are in the root README's
-**Development verification** section.
+**Development** section.

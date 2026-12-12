@@ -62,9 +62,12 @@ shows as before.
   Keep this in `gitCommand` for any new command.
 - **Line counts** come from `git diff HEAD --numstat --no-ext-diff`, one command for
   staged and unstaged together. It runs beside `git status`, so a refresh over SSH is one
-  round trip instead of two. A repository with no commits has no `HEAD`; status reports
-  that, and the count is asked again with `--cached`. Binary files report `-` and are left out; untracked files appear only in the
-  untracked count.
+  round trip instead of two. If `git status` fails, invalidates a cached root (also
+  clearing its `untracked-overflow` marker), or reports `noCommits`, `collectGitStatus`
+  aborts the speculative `fetchGitLineStats` via `AbortController`. A repository with no
+  commits has no `HEAD`; status reports that, and the count is asked again with `--cached`.
+  Binary files report `-` and are left out; untracked files appear only in the untracked
+  count.
 - **Partial failure.** If only the line count fails, the rest still shows with
   `lineStatsError` and `+/− ?`. If a refresh fails, the old data stays and is marked stale.
 - **"No repository" is not data.** An earlier `isRepo: false` must not hold back `⎇ ?` when a
@@ -82,8 +85,10 @@ the Git caches.
 
 Each spawn is a round trip over SSH and status runs after every step, so `createGitLookups`
 keeps found roots and the Git path for 60 s. Only found roots are kept, so a new `git init`
-shows at once. A root that stops working is resolved again. A repository nested inside a
-cached one waits for the TTL or a manual refresh.
+shows at once; outside a repository, `resolveGitRepo` returns `null` immediately on a
+non-fatal non-zero `git rev-parse --show-toplevel` instead of retrying every ancestor
+directory over SSH. A root that stops working is resolved again. A repository nested inside
+a cached one waits for the TTL or a manual refresh.
 
 ## Errors
 

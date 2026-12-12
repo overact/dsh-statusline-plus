@@ -58,7 +58,10 @@ has no subscription quota.
 
 **One model, one subscription.** When its source has no data, the chip says so. It never
 carries over to another subscription, because a Codex figure beside a Gemini model would
-read as that model's quota.
+read as that model's quota. Provider resources are keyed as `provider:<id>:<modelProvider>`
+and `useQuotaResource`'s `requestConfigKey` includes `resource.modelProvider`, so
+`deepseek` (API key) and `deepseek-account` (signed-in wallet) stay isolated in the
+client cache.
 
 `quietAbsent` covers step 5 when the model does not look like a subscription: having no
 such subscription is normal, so nothing shows until there is data.
@@ -80,9 +83,11 @@ Expiry alone never polls. A refresh comes from one of:
 - the page becoming visible or coming back online;
 - the refresh button, which bypasses a successful cache but still respects error backoff.
 
-Failures retry at most three times: after 15/30/60 s for `network`, and 60/120/240 s for
-`rate-limit`, so the browser stays behind the Host's 15 s error cache. Going offline
-pauses recovery. Data already on screen stays during retries and is marked stale.
+Failures retry at most three times: after 15/30/60 s for `network`, `timeout` and `busy`
+(`QUOTA_RETRYABLE`), and 60/120/240 s for `rate-limit`, so the browser stays behind the
+Host's 15 s error cache. Going offline pauses recovery, and an `aborted` result received
+while offline is ignored rather than turning into an error state. Data already on screen
+stays during retries and is marked stale.
 
 ## Errors and absence
 
@@ -91,12 +96,14 @@ pauses recovery. Data already on screen stays during retries and is marked stale
 | `no-credential` | No source has a login or key | User signs in or configures |
 | `auth` | Login expired or rejected | The official tool signs in again |
 | `rate-limit` | Service returned 429 | Automatic retry |
-| `network` | Unreachable, timed out, or an unlisted error | Automatic retry |
+| `timeout` | The upstream request or Host pool timed out | Automatic retry |
+| `busy` | The Host pool is saturated | Automatic retry |
+| `network` | Unreachable or an unlisted error | Automatic retry |
 | `invalid-response` | The response did not parse, or a route answered with plain text instead of JSON | Code, if the service changed; a version mismatch or proxy if the body is not JSON |
 | `disabled`, `not-found` | The Host switched the source off, or does not know it | Settings; check the plugin/Host versions if the page shows it enabled |
 | `unauthorized`, `forbidden` | The page's session, Host/Origin fence, or remote credential was rejected | Refresh or sign in; check the URL host and origin |
 | `signed-out`, `no-account` | DeepSeek signed-in account only | User signs in |
-| `aborted`, `busy` | The request was cancelled, or the Host was busy | Retry, refocus, or wait |
+| `aborted` | The request was cancelled | Retry or refocus |
 
 `QUOTA_REASON_KEYS` is the one place that turns a code into the chip's short label; every
 known code has its own. The chip's tooltip appends the raw code in parentheses, so even

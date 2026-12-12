@@ -40,12 +40,15 @@ weekend, so those days only earn a note in the panel.
    years are removed once nothing still reads them: a request old enough to fall outside
    the window reports its tariff as unknown rather than being given a guessed one.
 3. **Official pricing page**: only a change detector. If the rule sentence differs or is
-   gone, the indicator warns that rules may have changed next to its official link, and
-   the schedule still applies.
+   gone, or the parsed price table disagrees or is unreadable, the indicator warns next to
+   its official link (`PeakFooterDot` sets `data-alert="true"` for `ruleChanged`,
+   `ratesChanged`, and `ratesUnreadable`), and the schedule still applies.
 
 The Host fetches lazily when asked and stale (24 h), retries after 1 h on failure, and
 caches to `statusline-peak-cache.json` under the DSH home for up to 90 days. The browser
-loads once per page and again after 6 h. Any failure falls back to the built-in data.
+loads once per page and again after 6 h (`loadedAt` is stamped only on a successful fetch,
+so a failed load does not suppress retries for 6 h). Any failure falls back to the built-in
+data.
 
 `days: []` from holiday-cn means "not published yet", never "no holidays". A published
 year is never replaced by an unpublished one, and a list with under 20 off days is
@@ -86,13 +89,16 @@ so this costs no extra request — in the page's own terms (元 per million toke
 
 - Columns are mapped by **model name** from the header row, not by position. A reordered
   page is not a price change.
-- The page is validated against itself first: every cell positive, cache-hit below
-  cache-miss, and every off-peak leg exactly half its peak leg. A page that fails this is
-  reported as unreadable, never as a cheap model.
+- The page is validated against itself first: every cell positive and cache-hit below
+  cache-miss. A page that fails this is reported as unreadable, never as a cheap model.
+- Next, a changed discount (`discount !== 0.5`) is checked **before** the half-rule, so a
+  real discount change where both the prose and the off-peak table moved reports
+  `status: 'changed'` (`{ what: 'discount' }`) instead of `implausible`. While the stated
+  discount is still 50%, every off-peak leg must still equal half its peak leg or the page
+  is rejected as unreadable (`half-rule-broken`).
 - Only then is it compared to the card we price with. A leg that moves beyond 0.5 % is
   reported with its path and both numbers; a leg outside 0.2×–5× is treated as a parse
   fault and the reading is dropped.
-- A changed discount is reported as its own change, even when every leg still halves.
 
 The card is **never written from the page**. The alert names the difference and asks a
 human to check; promoting a scraped number automatically is how a comparable plugin

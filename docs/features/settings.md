@@ -22,7 +22,12 @@ and Advanced.
 ## Saving
 
 Edits collect in `dirtyPatch` and save after 700 ms, or on leaving the page. A save sends
-only the changed keys. Reset is two steps: the first click arms it for 4 s.
+only the changed keys. If a save is rejected (`!result.ok`), `useSettingsForm` drops the
+rejected snapshot keys from `dirtyPatch` (provided the user has not edited them again)
+while keeping the error banner visible, so one invalid field cannot poison subsequent edits
+to unrelated settings. `test()` merges any pending `dirtyPatch` over the saved config
+response so edits typed mid-save are not lost, and `patchProvider` patches against
+`formRef.current.providers` by `p.id`. Reset is two steps: the first click arms it for 4 s.
 
 Reset covers display, layout and refresh preferences. It deliberately keeps credential
 references, account files, repository paths and per-source switches, so `RESET_KEYS` is an
@@ -46,7 +51,9 @@ so scope that hook by `uid`, never by object identity.
   The test button saves first, then tests the saved config, so a value just typed is not
   misreported as unconfigured.
 - **`usageUrl` accepts only the official OpenCode endpoint**, and provider endpoints pass
-  `sanitizeProviderEndpointUrl`, because a stored URL receives a credential.
+  `sanitizeProviderEndpointUrl` (stripping multiple trailing dots, blocking `0.0.0.0/8`
+  and internal ranges, and decoding both IPv4-mapped `::ffff:a:b` and IPv4-translated
+  `::ffff:0:a:b` IPv6 addresses), because a stored URL receives a credential.
 - **A new setting starts at its default.** `CONFIG_KEYS` and `BOOLEAN_CONFIG_KEYS` are
   derived from `DEFAULT_CONFIG`, so adding the default is what admits the key and coerces a
   boolean. Add a schema entry only for a non-plain shape or range, and add a display setting
@@ -76,7 +83,8 @@ asking for it twice.
 `POST /statusline/api/provider-defaults` answers with `{ apiKeyEnv, baseURL, source }`
 for one route, read through `settings.describe()`:
 
-- A `llm-pi-ai` section contributes `providers[route].{baseURL, apiKeyEnv}`.
+- A `llm-pi-ai` section contributes `providers[route].{baseURL, apiKeyEnv}` (looked up with
+  `Object.hasOwn`).
 - The DeepSeek row answers only for DeepSeek's own route ids.
 - A base URL is reduced to its origin: the configured DeepSeek URL is the
   Anthropic-compatible `/anthropic` endpoint, which answers no balance call.
@@ -84,8 +92,9 @@ for one route, read through `settings.describe()`:
   provider's settings.
 
 The button only fills the provider card's `apiKeyEnv` field (provider endpoints stay fixed
-per preset). Nothing is written to the profile, and the user still saves.
-`lib/provider-defaults.js` is pure; the route is a thin wrapper around it.
+per preset). In-flight requests are aborted if the Settings page unmounts. Nothing is
+written to the profile, and the user still saves. `lib/provider-defaults.js` is pure; the
+route is a thin wrapper around it.
 
 ## Tests
 

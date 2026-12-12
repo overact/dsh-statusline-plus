@@ -21,7 +21,11 @@ minute. A cached `updateAvailable` once offered the version just installed.
 
 The check always offers `latest` and installs it directly, however many versions that skips.
 Settings are read compatibly on load, with no per-version migration chain. No earlier version
-is offered when `latest` needs a newer Host.
+is offered when `latest` needs a newer Host. `compareVersions` implements full SemVer 2.0.0
+precedence (stripping leading `v` and `+build`, splitting dot-separated prerelease
+identifiers with numeric < alphanumeric), `enginesAllow` supports prerelease/build tags and
+enforces the SemVer `^` upper bound (`^1.2.3` → `<2.0.0-0`, `^0.2.3` → `<0.3.0-0`,
+`^0.0.3` → `<0.0.4-0`), and `hostPackageDir` caches up to 16 resolved package directories.
 
 The settings header shows the first that applies:
 

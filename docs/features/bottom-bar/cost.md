@@ -108,6 +108,8 @@ Only this session's own requests count: no child sessions, no inherited fork his
   changes `stateVersion`, and sessions refold once. See [peak hours](../peak-hours.md).
 - **Short spans.** The hourly average needs at least 5 minutes of request span, because
   shorter ones swing too much.
+- **Breakdown shares.** `costBreakdownTables` computes the Input / Cache / Output
+  percentage shares with `largestRemainderPct` so the share column sums to 100 %.
 
 ## When prices change
 
@@ -146,7 +148,10 @@ So the Host answers it separately, in `lib/today-spend.js`, through
 - An unpriceable request is counted as unpriced (shown on the line), an unreadable log as
   skipped (tooltip only), and the figure is a lower bound exactly when either exists.
 - Both id forms are tried: a session's directory is named `session-<id>`, and the Host's
-  corpus keys some of them with that prefix and some without.
+  corpus keys some of them with that prefix and some without. The lookup tries the on-disk
+  directory spelling (`dirName`) first, falls back to the alternate form, and checks
+  `Array.isArray(candidate.events)`. `observedAtOf` falls back from `chunk.time` to compact
+  `chunk.time0`, and `routeOf` requires both `provider` and `model` to be non-empty strings.
 
 The line reads `Today ¥1.23 · 3 sessions · (1 unpriced)` and is hidden when nothing could be
 counted: a confident `¥0.00` for a day with unknown models would be a lie.
@@ -156,8 +161,12 @@ to read without hovering, while the prose that explains it — unread sessions, 
 a lower bound" — is the line's `title`. A wrapped second line costs more panel height than
 that sentence is worth. `data-complete="false"` marks the incomplete case for tests.
 
-- Limit: at most 40 logs per refresh, cached for 60 s and single-flighted, so two tabs
-  never walk the same files.
+- Limit: at most 40 logs per refresh, found via an async corpus walk (`touchedLogsAsync`,
+  concurrency 8) and replayed with bounded concurrency (4). Unchanged logs are cached per
+  session in `sessionCache` (keyed by `(file, mtime, bytes, start)`, capped at
+  `SESSION_CACHE_LIMIT = 128`, cleared on dispose), behind `createCachedRefresh` (60 s TTL,
+  single-flighted), so two tabs never walk the same files and completed earlier sessions
+  are not re-replayed every minute.
 - **Asked only while the panel is open and the page is visible.** The figure is one line
   inside that panel, and a refresh walks the session corpus and replays the touched logs,
   so a poll that runs with the panel shut spends that work on a line nobody can read. The

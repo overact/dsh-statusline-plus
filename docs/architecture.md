@@ -70,20 +70,18 @@ All live under `/statusline/api/`.
 | `restart` | GET, POST | Reload/restart capability and progress; start one |
 | `wire` | GET | The host/client contract number (constant, no I/O) |
 | `provider-defaults` | POST | A route's connection, read from DSH's own model settings |
-| `today-spend` | GET | Today's cross-session spend (cached 60 s) |
+| `today-spend` | GET | Today's cross-session spend (async corpus walk, per-session cache, single-flight 60 s TTL) |
 
 `session-model` is the only route that decodes a session log, and it does so off the
-event loop: `decodeSessionTail` reads at most 8 MB from the file's tail and decompresses
-its zstd frames with `zlib.zstdDecompress` (async, through libuv's pool) instead of the
-sync API. The sync decoder remains for its pure-function tests, and both apply the same
-frame/output caps, so the route cannot stall SSE writes, quota responses or session
-folds while it answers. `decodeRecentSessionTextAsync` is tested to return exactly what
-the sync decoder returns, caps and torn last frame included.
-
-That is a latency-for-blocking trade, not a speed-up: one frame per thread-pool hop made
-a 4.7 MB log cost 65 ms instead of 19 ms, and it is the 19 ms that used to freeze every
-other stream. A cache miss is also rare — the result is kept for 10 s and a resident
-session answers from memory before any disk read.
+event loop: `findSessionLogAsync` / `selectSessionLogAsync` locate the log with
+`fs/promises.readdir`, plain `.jsonl` reads are capped at `RECENT_SESSION_MAX_OUTPUT_BYTES`,
+and `.zstd` logs use `scanSessionTailModel` to read at most 8 MB from the tail and
+decompress frames backwards with `zlib.zstdDecompress` (async, through libuv's pool),
+stopping as soon as a frame yields a `request/header` model instead of decoding every frame.
+`decodeRecentSessionTextAsync` and the sync decoder remain for pure-function tests and
+apply the same frame/output caps, including torn last frames, so the route cannot stall SSE
+writes, quota responses or session folds while it answers. A cache miss is also rare — the
+result is kept for 10 s and a resident session answers from memory before any disk read.
 
 `session-model` and `peak-schedule` answer `{"ok":false,"error":"disabled"}` when
 `config.enabled` is false, like every other data route. They were the two exceptions: a
@@ -153,12 +151,19 @@ Code against both sides of a known boundary.
   `useAnchoredPosition` with no public replacement. Calling it threw on click and the
   Host dropped the whole header chip until reload (issue #1). `AnchoredPanel` uses the
   Host hook when it exists and otherwise `useBelowAnchorPosition`, which always opens
-  below the anchor. Feature-detect every primitives export used here;
-  `verify-ui --panel responsive` runs the fallback through `hostAnchor: false`.
+  below the anchor and batches `place()` into a single `rAF` driven by `scroll` (ignoring
+  unrelated scroll containers), `resize` and `ResizeObserver` on the anchor, panel and
+  `anchor.parentElement` (never a continuous `rAF` loop). Feature-detect every primitives
+  export used here; `verify-ui --panel responsive` runs the fallback through
+  `hostAnchor: false`.
   A fixed surface shrink-wraps to its content up to the viewport, so header details cap
   their own width (380px): a long rule sentence or error note must wrap in a reading
   column, not stretch across the window (issue #2). The cap has to outrank the base
   `.slp-panel` max-width.
+- **Session reads and agent counts.** `readLiveSessionModel` reads `session.snapshotEvents()`
+  when present and falls back to `session.readEvents(from)` (DSH 0.3.0 `SessionData`).
+  `activeSessionCount` (`lib/restart.js`) prefers `agents.roots()` and, when falling back
+  to `agents.list()`, excludes child/subagent sessions (`parentSession`).
 - **Test versions.** `package.json` pins an older DSH devDependency than a developer's
   local `node_modules` may hold, and CI installs without a lockfile. A suite can pass
   locally and fail on the tag, so run the fresh-install check in
@@ -169,9 +174,11 @@ Code against both sides of a known boundary.
 
 ## Lifecycle
 
-Harness HMR can reload the plugin repeatedly. Release every route, listener, pool and
-projection through `ctx.effect` or the `disposers` list so no handler is duplicated.
-Before advising a Host restart, run `npm run dev:runtime`.
+Harness HMR can reload the plugin repeatedly. Release every route, listener, pool, cache
+(`todaySessionCache`) and projection through `ctx.effect` or the `disposers` list so no
+handler is duplicated; if registering a later projection in `apply()` throws, the already
+registered ones are rolled back immediately. Before advising a Host restart, run
+`npm run dev:runtime`.
 
 `SLP_TEST=1` exposes only the index-local `hotApplyUpdate` as `__test`; other tests
 import module internals through `tests/test-api.js` instead of a real Host, except the
