@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.2.6
+
+**Fixes.** The settings page shows the new version right after an in-place update, and the restart button no longer fails an update that already happened. Tested on DSH 0.3.0-rc.1, and CI now runs the tests on the newest DSH release too.
+
+- After an in-place update, the settings title showed the old version until DSH restarted, through page reloads. DSH's hot reload re-evaluates only the files that changed, and 0.2.4 → 0.2.5 changed only the browser half, so the module that reports the running version kept the old number. The version this process swapped in is now reported as running, and the update button recognizes the swap from it instead of falling through to "Installed · Refresh to confirm".
+- The restart button's "Update DSH" no longer fails with "Installing the new version failed" after DSH was already updated. The button read the update offer once, at page load, so tabs opened before an update kept offering the installed version, and the restarted DSH refused every request because it had not checked yet. Opening the dialog now checks again and clears a stale badge, DSH checks before refusing, and a refused stale offer says DSH is current and offers a page reload instead of a retry that would be refused again.
+- The test suite runs on DSH 0.3.0, which moved the session services the integration tests drive. It passes on 0.2.0-rc.2, 0.2.1-rc.2 and 0.3.0-rc.1, and CI adds a Node 24 job on npm's latest DSH.
+
 ## 0.2.5
 
 **Fixes.** The bottom status row lays out correctly on DSH 0.3.0 (including the Windows desktop client): the native context ring sits between the native stats and this plugin's row again, on one centre line, instead of falling to the far right and slightly off-height.
