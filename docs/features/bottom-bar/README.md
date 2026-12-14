@@ -38,7 +38,10 @@ Settings: `componentOrder`, `hideBottomOnNarrow`, and each component's `show*` s
   stats stay.
 - **Two lines for the whole area.** The plugin row and the Host's official stats share one
   two-line budget; the plugin never hides host content. The official area is measured from
-  its text line boxes. With two or more official lines the plugin row stands down, so the
+  its text line boxes. The Host's stat pills are entries of the same list slot as this row,
+  so the measurement steps into the row's ancestors and every `display:contents` wrapper
+  (the slot anchor, and on 0.3 each `[data-slot-item]`) instead of skipping the anchor; an
+  older version counted only the context ring and never let two native lines hide the row. With two or more official lines the plugin row stands down, so the
   area stays at two lines. With one official line the plugin row gets one line. With no
   official stats it gets two. The plugin row marks groups past its allowance with
   `data-overflow="true"` and removes them from flow, and a zero-height flex break balances a
@@ -48,6 +51,17 @@ Settings: `componentOrder`, `hideBottomOnNarrow`, and each component's `show*` s
   before attribute writes, and lazily measures `charAdvance()` only when a child declares
   `data-min-columns > 0`. At ≤480px it also reserves 76px for a direct native `<span>` so a
   one-line official reading can share the plugin's first line.
+- **One row with the native ring.** The Host's dock holds the
+  `conversation.composer.dock` anchor (native stat pills and this row) and, after it, the
+  native context ring. CSS flattens that dock when it contains `.slp-root`, so the order is
+  native stats, ring, plugin row, all on one centre line. DSH 0.3.0 wraps every list-slot
+  entry in a `display:contents` `[data-slot-item]`; 0.2.x does not. Every selector that
+  walks from the anchor to `.slp-root` or a native pill must accept both shapes. A
+  direct-child-only selector stops matching on 0.3: the ring then falls to the far right
+  and sits off the row's centre line (seen on the Windows desktop client). The plugin's
+  own `statusline-plus.dock.item` slot is a list too, so on 0.3 an extension that renders
+  `null` leaves an empty `[data-slot-item]`; the hide rule matches that shape, or the empty
+  item keeps a flex place and the line budget pushes it out as overflow instead.
 - **Git on narrow screens.** At ≤480px the repository path shrinks to 5em and fades its
   right edge; branch and counts keep priority. At ≤360px the path is hidden entirely.
 - **Touch targets.** On coarse pointers and ≤480px, small buttons get a 32px minimum and
@@ -161,6 +175,7 @@ the menu surface and has a backdrop.
 ## Tests
 
 `npm run verify -- --files lib/client.js --ui responsive` covers responsive layout,
-in-row dragging (`dock-drag`), other plugins' items (`dock-extension`: render, crash,
+in-row dragging (`dock-drag`), the Host dock order, alignment, empty extension items and the native-pill
+line budget on the 0.2 and 0.3 slot shapes (`host-dock`), other plugins' items (`dock-extension`: render, crash,
 `null`, replace, hide, drag, late and removed registrations) and
 resource cleanup. `tests/client-lifecycle.test.js` covers the component logic.

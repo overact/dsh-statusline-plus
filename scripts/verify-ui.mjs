@@ -1227,6 +1227,68 @@ async function verifyContextSplit(folder, errors) {
   } finally { await page.close() }
 }
 
+// The Host's dock holds the list slot's anchor and, after it, the native context
+// ring. The plugin flattens that dock into one row: native stats, ring, then its
+// own row, on one centre line. DSH 0.3.0 wraps each list entry in a
+// display:contents [data-slot-item]; the 0.2.x shape has no wrapper. Both must
+// lay out the same, or Windows (0.3) shows the ring last and off-centre.
+async function verifyHostDock(folder, errors) {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 400 } })
+  page.setDefaultTimeout(8000)
+  page.on('pageerror', error => errors.push('host-dock: ' + error.message))
+  const shapes = {}
+  try {
+    for (const version of ['0.2', '0.3']) {
+      await page.evaluate(() => window.slpFixtureRoot?.unmount())
+      await mountResponsiveFixture(page, { hostDock: version, dockData: true,
+        overrides: { showContext: true, showGit: false, showTps: false } })
+      await page.locator('#fixture-dock .slp-context-trigger').waitFor()
+      if (version === '0.3' && !await page.locator('#fixture-dock [data-slot-item] > .slp-root').count()) throw new Error('0.3 fixture did not wrap the row in [data-slot-item]')
+      const boxes = await page.evaluate(() => {
+        const box = selector => { const r = document.querySelector(selector).getBoundingClientRect(); return { left: r.left, right: r.right, mid: (r.top + r.bottom) / 2 } }
+        return { native: box('#fixture-native'), ring: box('#fixture-ring'), row: box('#fixture-dock .slp-row') }
+      })
+      if (!(boxes.native.right <= boxes.ring.left && boxes.ring.right <= boxes.row.left)) throw new Error(version + ' dock order is not native · ring · row: ' + JSON.stringify(boxes))
+      const mids = [boxes.native.mid, boxes.ring.mid, boxes.row.mid]
+      if (Math.max(...mids) - Math.min(...mids) > 1.5) throw new Error(version + ' dock items are not on one centre line: ' + JSON.stringify(boxes))
+      // Other plugins' items go through this plugin's own list slot, so on 0.3
+      // they are wrapped too: an item rendering null must still take no place.
+      await page.evaluate(() => {
+        const { React, slpSlots } = window, name = 'statusline-plus.dock.item'
+        slpSlots.register({ name, id: 'demo.ci', order: 50, label: 'CI' }, () => React.createElement('span', { className: 'demo-ci' }, 'CI ok'))
+        slpSlots.register({ name, id: 'demo.empty', order: 65, label: 'Empty' }, () => null)
+      })
+      const row = page.locator('#fixture-dock .slp-row')
+      await row.locator('[data-component="demo.ci"] .demo-ci').waitFor()
+      if (version === '0.3' && !await row.locator('[data-component="demo.ci"] [data-slot-item] > .demo-ci').count()) throw new Error('0.3 fixture did not wrap the dock extension in [data-slot-item]')
+      // Hidden by CSS, not pushed out by the row's line budget: an empty item that
+      // still took a flex slot would be marked data-overflow and cost a place.
+      const empty = await row.locator('[data-component="demo.empty"]').evaluate(node => ({ rects: node.getClientRects().length, overflow: node.getAttribute('data-overflow') }))
+      if (empty.rects || empty.overflow) throw new Error(version + ' extension rendering null still takes a place in the row: ' + JSON.stringify(empty))
+      shapes[version] = 'native · ring · row; empty extension hidden'
+    }
+    // Native pills share the slot anchor with this row. The two-line budget
+    // must still count them: two native lines hide the row, one leaves it one line.
+    for (const version of ['0.2', '0.3']) {
+      await page.setViewportSize({ width: 320, height: 400 })
+      await page.evaluate(() => window.slpFixtureRoot?.unmount())
+      await mountResponsiveFixture(page, { hostDock: version, dockData: true, nativeLines: ['13 turns 664 steps · 300 tok/s', '165M tok · Cache hit 98%'],
+        overrides: { hideBottomOnNarrow: false, showGit: true, showContext: true, showTps: true, showActivity: true, showTools: true } })
+      const rootAttr = () => page.evaluate(() => document.querySelector('#fixture-dock .slp-root')?.getAttribute('data-official-hidden') ?? null)
+      try {
+        await page.waitForFunction(() => document.querySelector('#fixture-dock .slp-root')?.getAttribute('data-official-hidden') === 'true', null, { timeout: 3000 })
+      } catch { throw new Error(version + ' two native pill lines did not hide the plugin row (data-official-hidden=' + await rootAttr() + ')') }
+      await page.setViewportSize({ width: 1200, height: 400 })
+      await page.waitForFunction(() => {
+        const root = document.querySelector('#fixture-dock .slp-root')
+        return root && root.getAttribute('data-official-hidden') === null && root.querySelector('.slp-row')?.getAttribute('data-lines') === '1'
+      }, null, { timeout: 3000 }).catch(async () => { throw new Error(version + ' one native line did not leave the plugin exactly one line') })
+      shapes[version] += '; native pills counted'
+    }
+    return { panel: 'host-dock', shapes }
+  } finally { await page.close() }
+}
+
 let browser, folder
 try {
   const opts = options(process.argv.slice(2)), errors = [], started = performance.now()
@@ -1266,6 +1328,7 @@ try {
     checks.push(await verifyPanelWidth(folder, errors))
     checks.push(await verifyDockDrag(folder, errors))
     checks.push(await verifyDockExtension(folder, errors))
+    checks.push(await verifyHostDock(folder, errors))
   } else if (!opts.live) await page.evaluate(() => window.slpFixtureRoot?.unmount())
   if (!opts.live && ['all', 'mobile'].includes(opts.panel)) checks.push(await verifyMobile(page, folder))
   if (!opts.live && ['all', 'restart'].includes(opts.panel)) checks.push(await verifyRestart(page, folder))

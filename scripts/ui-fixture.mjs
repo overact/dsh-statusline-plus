@@ -106,9 +106,9 @@ export async function mountFixture(page, hostOptions) {
 // both show in the dock (the default leaves Git pending for resource checks).
 // deepseek: the session reports a direct DeepSeek model, so the header also
 // renders the peak chip; overrides: config values set before the first paint.
-export async function mountResponsiveFixture(page, { dockData = false, deepseek = false, model = null, nativeLines = null, tokenUsage = false, wire = 2, peakRates = null, overrides = {}, ...hostOptions } = {}) {
+export async function mountResponsiveFixture(page, { dockData = false, deepseek = false, model = null, nativeLines = null, hostDock = null, tokenUsage = false, wire = 2, peakRates = null, overrides = {}, ...hostOptions } = {}) {
   await mountFixture(page, hostOptions)
-  await page.evaluate(({ dockData, deepseek, model, nativeLines, tokenUsage, wire, peakRates, overrides }) => {
+  await page.evaluate(({ dockData, deepseek, model, nativeLines, hostDock, tokenUsage, wire, peakRates, overrides }) => {
     window.slpFixtureRoot.unmount()
     document.getElementById('shell').style.cssText = 'position:static;height:auto;overflow:visible'
     document.getElementById('root').style.cssText = 'position:static'
@@ -277,8 +277,12 @@ export async function mountResponsiveFixture(page, { dockData = false, deepseek 
       // The Host wraps a child slot in a display:contents anchor named by the slot.
       ...(entry.children ? { renderSlot: (child, owner, opts) => React.createElement('span', { 'data-slot': child, style: { display: 'contents' } },
         ...winners(child).filter(item => !opts || opts.only === undefined || item.id === opts.only)
-          .map(item => React.createElement(EntryGuard, { key: item.id, slot: child, retire: () => {
-            registrations.set(child, (registrations.get(child) || []).filter(other => other !== item)); bump(child) } }, React.createElement(item.component, { ...props, ...owner })))) } : {}) })
+          .map(item => slotItem(item.id, React.createElement(EntryGuard, { key: item.id, slot: child, retire: () => {
+            registrations.set(child, (registrations.get(child) || []).filter(other => other !== item)); bump(child) } }, React.createElement(item.component, { ...props, ...owner }))))) } : {}) })
+    // DSH 0.3.0 wraps each list-slot entry in a display:contents [data-slot-item].
+    function slotItem(key, child) {
+      return hostDock === '0.3' ? React.createElement('div', { key, 'data-slot-item': '', style: { display: 'contents' } }, child) : child
+    }
     const slot = (name, props) => React.createElement(React.Fragment, null, ...winners(name).map(entry => renderEntry(entry, props)))
     components.apply({ configForms: { get: () => scope }, get: name => name === 'slots' ? slots
         // window.slpLocale ('zh-CN') renders the plugin's own Chinese strings.
@@ -293,6 +297,26 @@ export async function mountResponsiveFixture(page, { dockData = false, deepseek 
       : tokenUsage && key === 'tokenUsage' ? { uncachedInputTokens: 10000, cacheReadTokens: 10000, cacheWriteTokens: 0, outputTokens: 10000 }
       : { steps: 0 },
       useSessions: select => select({ byId: { 'fixture-parent': { cwd: '/fixture-repo' } } }) }
+    // hostDock mirrors the Host's real dock (InputBar `.dock`): the list slot's
+    // display:contents anchor holds the native stat pill and this plugin's row,
+    // and the native context ring follows the anchor. DSH 0.3.0 wraps every
+    // list entry in its own display:contents `[data-slot-item]`; 0.2.x does not.
+    function hostDockTree(version) {
+      const contents = { display: 'contents' }
+      const item = (key, child) => version === '0.3' ? slotItem(key, child) : React.createElement(React.Fragment, { key }, child)
+      // Each native stat is its own list entry, as StatsPills registers them.
+      const pills = (nativeLines || ['199K tok · Cache hit 83%']).map((line, index) => item('native-' + index,
+        React.createElement('span', { id: index ? undefined : 'fixture-native', className: 'fixture-pill', 'data-composer-stat': index ? 'usage' : 'activity' },
+          React.createElement('span', { style: { padding: '0 8px', whiteSpace: 'nowrap' } }, line))))
+      return React.createElement('div', { 'data-composer-dock': true,
+        style: { display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', paddingTop: '4px' } },
+        React.createElement('div', { 'data-slot': 'conversation.composer.dock', style: contents },
+          ...pills, ...winners('conversation.composer.dock').map(entry => item(entry.id, renderEntry(entry, sessionProps)))),
+        React.createElement('span', { id: 'fixture-ring' },
+          React.createElement('button', { type: 'button', style: { display: 'inline-flex', alignItems: 'center', gap: '4px', padding: '0 8px' } },
+            React.createElement('svg', { viewBox: '0 0 14 14', width: 14, height: 14 }, React.createElement('circle', { cx: 7, cy: 7, r: 5.5 })),
+            React.createElement('span', null, '7%'))))
+    }
     function App() {
       // window.slpFixtureSession seeds the header's session; window.slpSetSession
       // switches it live, so a test can change sessions without remounting.
@@ -306,6 +330,7 @@ export async function mountResponsiveFixture(page, { dockData = false, deepseek 
             session ? { ...sessionProps, sessionId: session } : sessionProps))),
         React.createElement('div', { id: 'fixture-dock' },
           React.createElement('div', { 'data-composer-card': true, style: { width: '100%', height: '1px' } }),
+          hostDock ? hostDockTree(hostDock) :
           React.createElement('div', { 'data-composer-dock': true, style: { display: 'inline-flex' } },
             nativeLines
               ? React.createElement('div', { id: 'fixture-native', 'data-composer-stats': true,
@@ -322,7 +347,7 @@ export async function mountResponsiveFixture(page, { dockData = false, deepseek 
     }
     window.disposeResponsiveFixture = () => { window.slpFixtureRoot.unmount(); cleanups.forEach(fn => fn()) }
     window.remountResponsiveFixture()
-  }, { dockData, deepseek, model, nativeLines, tokenUsage, wire, peakRates, overrides })
+  }, { dockData, deepseek, model, nativeLines, hostDock, tokenUsage, wire, peakRates, overrides })
 }
 
 // The "no such subscription" status on its own, inside a header-sized (14px)
