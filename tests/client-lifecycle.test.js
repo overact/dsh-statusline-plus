@@ -85,7 +85,7 @@ function harness({ hidden = false, wallTime = Date.now(), panelLayout = null } =
       disconnect() { this.nodes.clear() }
     }
   }
-  const source = fs.readFileSync(require.resolve('../lib/client'), 'utf8').replace('return module.exports', 'return { magpieSubscriptionHint, ContextProjection, ContextRow, componentOrder, layoutOrder, isExtensionId, dockExtensionsOf, componentEnabled, reorderComponent, layoutPreset, matchingPreset, dockComponents, LayoutEditor, LayoutPreview, ToolActivityRow, toolElapsed, quotaRefreshOnStep, TpsRow, useLiveTps, useQuotaResource, formatPathSegs, fmtResetHours, minutesLabel, primarySubscriptionKind, looksLikeSubscription, providerMatchesModel, modelQuotaSource, modelQuotaMeter, meterPaint, modelQuotaTitle, modelQuotaFailurePaint, modelQuotaFailTitle, modelQuotaStaleSuffix, dockCellBudget, dockMinColumns, dockDetail, largestRemainderPct, applyModelRail, planColor, planKeyOf, fmtMoney, QuotaLine, parseSeconds, PeakPanel, PeakFooterDot, RestartFooterButton, restartStep, restartPollDelay, restartProgressSteps, quotaStepRefreshDue, useModelQuota, deepseekPeakStatus, HeaderChip, SettingsPage, DeepseekPeakChip, ActivityRow, childActivityRows, childElapsed, CostRow, estimateCost, quotaFreshness, pickFoldLevel, QuotaSource, QUOTA_SOURCES, QuotaChip, QuotaUnavailable, quotaState, fmtRetryIn, contextUsage, ContextPanel, formatTokens, noteFault, noteWire, isOwnEntry, healthState, HealthBanner, WIRE_EXPECTED, quotaAdvice, STR, resetSentence, resetSentenceParts, resetKindOfName, quotaRequest, publishConfig, apiSetConfig, setScope: function (scope) { settingsScope = scope } }')
+  const source = fs.readFileSync(require.resolve('../lib/client'), 'utf8').replace('return module.exports', 'return { magpieSubscriptionHint, ContextProjection, ContextRow, componentOrder, layoutOrder, isExtensionId, dockExtensionsOf, componentEnabled, reorderComponent, layoutPreset, matchingPreset, dockComponents, LayoutEditor, LayoutPreview, ToolActivityRow, toolElapsed, quotaRefreshOnStep, TpsRow, useLiveTps, useQuotaResource, formatPathSegs, fmtResetHours, minutesLabel, primarySubscriptionKind, looksLikeSubscription, providerMatchesModel, modelQuotaSource, modelQuotaMeter, meterPaint, modelQuotaTitle, modelQuotaFailurePaint, modelQuotaFailTitle, modelQuotaStaleSuffix, dockCellBudget, dockMinColumns, dockDetail, largestRemainderPct, applyModelRail, planColor, planKeyOf, fmtMoney, QuotaLine, parseSeconds, PeakPanel, PeakFooterDot, RestartFooterButton, restartStep, restartPollDelay, restartProgressSteps, restartCapsOf, restartProgressActions, quotaStepRefreshDue, useModelQuota, deepseekPeakStatus, HeaderChip, SettingsPage, DeepseekPeakChip, ActivityRow, childActivityRows, childElapsed, CostRow, estimateCost, quotaFreshness, pickFoldLevel, QuotaSource, QUOTA_SOURCES, QuotaChip, QuotaUnavailable, quotaState, fmtRetryIn, contextUsage, ContextPanel, formatTokens, noteFault, noteWire, isOwnEntry, healthState, HealthBanner, WIRE_EXPECTED, quotaAdvice, STR, resetSentence, resetSentenceParts, resetKindOfName, quotaRequest, publishConfig, apiSetConfig, setScope: function (scope) { settingsScope = scope } }')
   vm.runInNewContext(source, context)
   exported.setScope(scope)
   return {
@@ -2524,6 +2524,29 @@ test('a swap unfinished at the deadline asks for a refresh, not a restart', asyn
   await flush()
   assert.match(textContent(button()), /Installed · Refresh to confirm/)
   assert.notEqual(button().props.disabled, true)
+})
+
+test('restart capabilities come from one probe, with the update only when the Host offers it now', () => {
+  const h = harness()
+  const probe = data => ({ status: 200, body: { ok: true, data } })
+  const offered = { soft: true, full: true, unit: 'dsh-web.service', update: { available: true, latest: '0.3.0-rc.1', installed: '0.2.2-rc.5', helper: true } }
+  assert.deepEqual({ ...h.restartCapsOf(probe(offered)).update }, { latest: '0.3.0-rc.1', installed: '0.2.2-rc.5' })
+  assert.equal(h.restartCapsOf(probe({ ...offered, update: { available: false, latest: '0.3.0-rc.1', installed: '0.3.0-rc.1', helper: true } })).update, null)
+  assert.equal(h.restartCapsOf(probe({ ...offered, update: { ...offered.update, helper: false } })).update, null, 'no transient helper, no update')
+  assert.equal(h.restartCapsOf(probe({ disabled: true })), null)
+  assert.equal(h.restartCapsOf(null), null)
+})
+
+test('a refused stale offer asks for a reload instead of retrying the same refusal', () => {
+  const h = harness()
+  const caps = { soft: true, full: true, unit: 'dsh-web.service', update: { latest: '0.3.0-rc.1', installed: '0.2.2-rc.5' } }
+  const labels = view => h.restartProgressActions(view, 'failed').map(action => action[0])
+  for (const error of ['not-offered', 'not-newer']) {
+    const stale = labels({ job: { error }, caps })
+    assert.ok(stale.includes(h.STR.en.rsReloadNow), error + ': ' + stale.join())
+    assert.ok(!stale.includes(h.STR.en.rsRetryUpdate), error + ': ' + stale.join())
+  }
+  assert.ok(labels({ job: { error: 'install-failed' }, caps }).includes(h.STR.en.rsRetryUpdate), 'a real install failure can still be retried')
 })
 
 test('restart probes map to steps: same process follows the Host phase, a new one must be ready', () => {

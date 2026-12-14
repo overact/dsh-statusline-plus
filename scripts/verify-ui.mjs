@@ -357,7 +357,18 @@ async function verifyRestart(page, folder) {
   await page.screenshot({ path: screenshot })
   await progress.locator('.slp-rs-actions button').last().click()
   if (await page.locator('.slp-rs-progress').count()) throw new Error('Dismiss did not close the progress panel')
-  return { panel: 'restart', lifecycle: 'green arrow badge, animated stop/install/reconcile/start steps, elapsed line, rollback actions passed', screenshot: relative(root, screenshot) }
+  // A page keeps the offer it read at load. Once DSH is current (another tab ran
+  // the update), opening the dialog re-checks: no update action, and the badge goes.
+  await page.evaluate(() => { window.slpRestart.update = { supported: true, helper: true, available: false, installed: '0.2.2', latest: '0.2.2' } })
+  if (await button.getAttribute('data-update') !== 'true') throw new Error('The stale-offer case needs the badge from page load')
+  await button.click()
+  const fresh = page.locator('dialog.slp-rs-dialog').first()
+  await fresh.waitFor()
+  if (await fresh.locator('button[data-variant="update"]').count()) throw new Error('The dialog offered an update the Host no longer offers')
+  if (await fresh.locator('.slp-rs-update').count()) throw new Error('The dialog still names a stale update target')
+  await page.waitForFunction(() => document.querySelector('#fixture-footer .slp-rs-btn')?.getAttribute('data-update') === null)
+  await fresh.locator('.slp-rs-actions button').first().click()
+  return { panel: 'restart', lifecycle: 'green arrow badge, animated stop/install/reconcile/start steps, elapsed line, rollback actions, stale offer re-checked passed', screenshot: relative(root, screenshot) }
 }
 
 // The sentence and scope's own line boxes, not the paragraph (which spans the

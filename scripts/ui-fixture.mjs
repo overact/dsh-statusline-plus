@@ -211,7 +211,8 @@ export async function mountResponsiveFixture(page, { dockData = false, deepseek 
         return { status: 200, ok: true, json: async () => ({ ok: true, data: {
           soft: true, full: true, unit: 'dsh-web.service', pid: state.pid, phase: 'idle', active: 0,
           ready: state.ready, hostVersion: state.hostVersion, profile: 'web', job: state.job,
-          update: { supported: true, helper: true, available: true, installed: '0.2.2-rc.1', latest: '0.2.2' },
+          // window.slpRestart.update overrides the offer, e.g. null once DSH is current.
+          update: state.update !== undefined ? state.update : { supported: true, helper: true, available: true, installed: '0.2.2-rc.1', latest: '0.2.2' },
         } }) }
       }
       throw new Error('Unexpected responsive fixture request: ' + url)

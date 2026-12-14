@@ -118,6 +118,20 @@ Offered only when all of these hold:
 The availability read is a single ~70-byte registry dist-tags document, on each page load,
 at most once every ten minutes; a failure is retried after one.
 
+**A page's offer goes stale.** The footer button reads the offer once, at mount. After an
+update, other tabs and devices still show the badge for a version that is now installed,
+and the new process has not checked at all. So:
+
+- opening the dialog asks `restart?update=1` again and uses that answer, and publishes it to
+  every mounted button, so the badge clears;
+- `start` checks first when this process has not (`peek()` empty). It still starts only the
+  registry's current dist-tag, newer than the installed Host, so a page cannot pick an
+  arbitrary version. Before, every request after a restart failed with `not-offered`;
+- a `not-offered` or `not-newer` refusal says DSH is current or the offer is gone, offers a
+  page reload instead of "Retry update" (a retry with the same stale offer is refused
+  again), and clears the badge. It used to fall through to "Installing the new version
+  failed", with nothing installed or stopped.
+
 The update itself:
 
 1. the route receives `{mode: "update", version}`; `createRestartController` writes a job
@@ -253,5 +267,6 @@ return on the next settings visit.
 `tests/client-lifecycle.test.js`. The UI smoke check `npm run verify -- --ui restart`
 mounts the real footer button and dialog against an offline fetch fixture, asserts the
 green badge survives a simulated footer `!important` colour rule, advances the four job
-phases, checks the active-step animation and renders the rolled-back actions. No test runs
+phases, checks the active-step animation, renders the rolled-back actions, and opens the
+dialog against a Host that no longer offers the update the badge showed. No test runs
 a real `systemctl stop`, npm install or DSH restart.

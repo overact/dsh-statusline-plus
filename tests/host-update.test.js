@@ -97,7 +97,8 @@ test('an update starts one transient systemd helper for the offered version', as
     runCommand: launch.launch,
     paths,
   })
-  assert.equal((await updater.start({ version: '0.2.2', unit: 'dsh-web.service' })).error, 'not-offered', 'nothing starts before a check offered it')
+  assert.equal((await updater.start({ version: '9.9.9', unit: 'dsh-web.service' })).error, 'not-offered', 'a version the registry does not offer is refused, checked or not')
+  assert.equal(launch.calls.length, 0)
   await updater.check()
   assert.equal((await updater.start({ version: '9.9.9', unit: 'dsh-web.service' })).error, 'not-offered', 'an arbitrary version is refused')
   writeFileSync(paths.log, 'old run\n')
@@ -130,6 +131,31 @@ test('an update starts one transient systemd helper for the offered version', as
   assert.equal(updater.readJob().id, 'job-1')
   assert.equal(updater.readJob().phase, 'queued')
   assert.equal(readFileSync(paths.log, 'utf8'), '', 'the run log is truncated at start')
+})
+
+test('a process that has not checked yet checks before deciding, and refuses an offer that went stale', async () => {
+  // A page keeps the offer it read at load. A restart (including the one that
+  // ends an update) leaves the new process unchecked; it must not refuse a real
+  // offer for that alone, and must refuse one that the update already installed.
+  const host = globalRoot('0.2.2-rc.5')
+  const launch = fakeLaunch()
+  const fresh = createHostUpdater({
+    resolve: supported(host.dir, '0.2.2-rc.5', host.root),
+    latest: async () => ({ version: '0.3.0-rc.1' }),
+    exec: fakeExec(), runCommand: launch.launch, paths: tempPaths(),
+  })
+  const started = await fresh.start({ version: '0.3.0-rc.1', unit: 'dsh-web.service', jobId: 'job-2' })
+  assert.equal(started.ok, true, 'the offered version starts without a prior check in this process')
+  assert.equal(launch.calls.length, 1)
+  const updated = globalRoot('0.3.0-rc.1')
+  const after = fakeLaunch()
+  const current = createHostUpdater({
+    resolve: supported(updated.dir, '0.3.0-rc.1', updated.root),
+    latest: async () => ({ version: '0.3.0-rc.1' }),
+    exec: fakeExec(), runCommand: after.launch, paths: tempPaths(),
+  })
+  assert.equal((await current.start({ version: '0.3.0-rc.1', unit: 'dsh-web.service' })).error, 'not-offered', 'a stale page asking for the installed version')
+  assert.equal(after.calls.length, 0, 'nothing is stopped or installed')
 })
 
 test('an unavailable helper or a failed launch is recorded, never guessed', async () => {
