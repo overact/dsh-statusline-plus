@@ -14,6 +14,13 @@ in `useUpdateInstall` (`lib/client.js`).
 The settings title shows the running version (`loaded`, or `installed` when the Host does
 not report `loaded`); a live swap updates it to the new version.
 
+`loaded` is not simply the version `lib/update.js` read when it was evaluated. HMR
+re-evaluates only modules whose files changed, so a release that changes no host file
+(0.2.4 → 0.2.5 changed only `lib/client.js`) leaves that module, and the version it read,
+in place after a successful swap. The check therefore reports the version this process
+swapped in (`appliedVersion`) as `loaded` when it is newer. Without that, the title kept the
+old number, through page reloads, until the Host restarted.
+
 The page asks once per settings visit, never on a timer, and the Host caches the registry
 answer for a minute. Only that answer is cached: `updateAvailable`, `compatible` and
 `restartRequired` are worked out on each call, because an install changes them inside the
@@ -83,7 +90,9 @@ the installed version in process-wide state, so the next check clears `restartRe
 when the cached module that read the loaded version is older. The page polls the `version`
 route for 8 seconds:
 
-- a new `instanceId` means the swap happened: "Updated". No reload is asked for, because the
+- a new `instanceId`, or `loaded` equal to the target, means the swap happened: "Updated".
+  The id alone is not enough: it is a module constant, so a release that changed no host
+  module keeps it, and the page used to fall through to the deadline state below. No reload is asked for, because the
   page does not need one: `client-hmr` stat-polls every plugin's client bundle and pushes a
   `rebuilt` frame over `/plugins/events`, so `client-modules` tears the old fiber down,
   re-imports the bundle at the new rev and re-applies it in place. A page reload is required

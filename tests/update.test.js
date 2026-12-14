@@ -213,6 +213,26 @@ test('a version this process reconciled needs no restart, and a later install st
       assert.equal((await check({})).restartRequired, false, 'the hot swap already ran for this version')
       const newer = createUpdateChecker({ installedVersion: () => '0.1.14', loadedVersion: '0.1.12', appliedVersion: () => '0.1.13' })
       assert.equal((await newer({})).restartRequired, true, 'a newer install is not covered by the old swap')
+      assert.equal((await newer({})).loaded, '0.1.13', 'the swapped-in version is what runs, not the newer one on disk')
+    },
+  ))
+})
+
+test('after a swap that changed no host module, the swapped-in version is reported as loaded', async () => {
+  // HMR keeps unchanged modules, so the version this module read stays the old one.
+  await withHostVersion('0.3.0-rc.1', () => withFetch(
+    () => registryResponse({ version: '0.2.5' }),
+    async () => {
+      let applied = null
+      const check = createUpdateChecker({ installedVersion: () => '0.2.5', loadedVersion: '0.2.4', appliedVersion: () => applied })
+      assert.equal((await check({})).loaded, '0.2.4', 'nothing swapped yet')
+      applied = '0.2.5'
+      const result = await check({})
+      assert.equal(result.loaded, '0.2.5')
+      assert.equal(result.restartRequired, false)
+      assert.equal(result.updateAvailable, false)
+      const older = createUpdateChecker({ installedVersion: () => '0.2.5', loadedVersion: '0.2.5', appliedVersion: () => '0.2.4' })
+      assert.equal((await older({})).loaded, '0.2.5', 'an older applied version never lowers the loaded one')
     },
   ))
 })

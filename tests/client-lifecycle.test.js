@@ -2502,6 +2502,14 @@ test('a new instance id reports the live swap', async () => {
   assert.match(textContent(button()), /^Updated$/)
 })
 
+test('a swap that changed no host module is recognized by the loaded version', async () => {
+  // HMR re-evaluates only changed modules: a browser-only release keeps the instance id.
+  const { button, poll } = await clickUpdate()
+  poll().resolve({ ok: true, data: { instanceId: 'boot', hotFailed: null, loaded: '0.1.13' } })
+  await flush()
+  assert.match(textContent(button()), /^Updated$/)
+})
+
 test('a failed swap reports the restart without waiting for the deadline', async () => {
   const { button, poll } = await clickUpdate()
   poll().resolve({ ok: true, data: { instanceId: 'boot', hotFailed: 'no-hmr' } })
