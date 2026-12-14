@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.2.5
+
+**Fixes.** The bottom status row lays out correctly on DSH 0.3.0 (including the Windows desktop client): the native context ring sits between the native stats and this plugin's row again, on one centre line, instead of falling to the far right and slightly off-height.
+
+- DSH 0.3.0 wraps every list-slot entry in a `display:contents` `[data-slot-item]`. The selectors that flatten the Host's dock into one row only matched the 0.2 shape (`[data-slot] > .slp-root`), so on 0.3.0 the flattening silently stopped applying. They now match both shapes.
+- Another plugin's bottom-row item that renders nothing is hidden again on 0.3.0, instead of keeping an empty place that the row's line budget then had to push out.
+- The two-line budget for the native stats and this row now counts the Host's stat pills. They render into the same slot as this row, and the measurement skipped that slot wholesale, so only the ring was counted and two native lines never made the row yield on narrow screens. This affected DSH 0.2.2 as well.
+
 ## 0.2.4
 
 - **DSH 0.2.2+ / 0.3.0-alpha compatibility:** Added official pricing namespaces for MiniMax, Xiaomi, Meta and Ant Ling; set `summary: false` and cached views on session projections; filtered subagents in `agents.list()` fallback; added `readEvents()` fallback for live sessions; and fixed prerelease semver checks in `enginesAllow` / `compareVersions`.
