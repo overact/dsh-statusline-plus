@@ -19,7 +19,7 @@ Screenshots show the real components with sample data inside a simplified DSH wi
 dsh plugin --profile web add dsh-statusline-plus
 ```
 
-Requires DSH **0.2.0-rc.2 or later**, with no upper bound, so a DSH upgrade never disables the plugin. Tested on **0.2.0-rc.2**, **0.2.1-rc.2**, **0.2.2-rc.3**, **0.2.2-rc.5** and the Windows Desktop build (**0.2.1-rc.3**), and adapted for **0.3.0-alpha**.
+Requires DSH **0.2.0-rc.2 or later**, with no upper bound, so a DSH upgrade never disables the plugin. Tested on **0.2.0-rc.2**, **0.2.1-rc.2**, **0.2.2-rc.3**, **0.2.2-rc.5** and **0.3.0-rc.1**, and on the Windows Desktop build (**0.2.1-rc.3**, **0.3.0-rc.1**); CI also runs the tests on the newest DSH release.
 
 The same release is published as a GitHub Release tarball for pinned and offline installs:
 
@@ -175,7 +175,7 @@ DSH 网页端（`dsh web`）状态行：会话顶栏显示账号余额、套餐�
 dsh plugin --profile web add dsh-statusline-plus
 ```
 
-需要 DSH 0.2.0-rc.2 或更高版本，不设上限，升级 DSH 不会让插件被跳过；已在 0.2.0-rc.2、0.2.1-rc.2、0.2.2-rc.3、0.2.2-rc.5 与 Windows 桌面版（0.2.1-rc.3）上测试，并已适配 0.3.0-alpha。也可以用上文的 GitHub Release 安装包固定版本或离线安装。插件自带预构建文件和注册配置；启用 HMR 后，插件启停与设置实时生效，刷新浏览器即可。安装或升级提示 `restart-required` 时，才需等待无活跃会话后重启。旧版手动安装请先移除 `@local/dsh-statusline-plus` 注册行和依赖，避免重复注册。
+需要 DSH 0.2.0-rc.2 或更高版本，不设上限，升级 DSH 不会让插件被跳过；已在 0.2.0-rc.2、0.2.1-rc.2、0.2.2-rc.3、0.2.2-rc.5、0.3.0-rc.1 与 Windows 桌面版（0.2.1-rc.3、0.3.0-rc.1）上测试，CI 也会在最新发布的 DSH 上跑测试。也可以用上文的 GitHub Release 安装包固定版本或离线安装。插件自带预构建文件和注册配置；启用 HMR 后，插件启停与设置实时生效，刷新浏览器即可。安装或升级提示 `restart-required` 时，才需等待无活跃会话后重启。旧版手动安装请先移除 `@local/dsh-statusline-plus` 注册行和依赖，避免重复注册。
 
 ### 功能
 

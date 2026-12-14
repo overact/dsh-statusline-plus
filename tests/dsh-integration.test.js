@@ -4,6 +4,7 @@ const assert = require('node:assert/strict')
 const { createRequire } = require('node:module')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
+const { installSessionServices, createSession } = require('./native-session-store.cjs')
 const { EventEmitter } = require('node:events')
 const { hostPiVersion } = require('./native-pricing-fixture.cjs')
 process.env.SLP_TEST = '1'
@@ -13,12 +14,12 @@ const fromDsh = createRequire(process.env.DSH_PACKAGE_DIR ? join(process.env.DSH
 const dsh = name => import(pathToFileURL(fromDsh.resolve('@deepseek-ai/' + name)).href)
 
 async function fixture(options) {
-  const [{ Context }, { SessionStore }, { SessionProjectionRegistry }, { SettingsProvider }] = await Promise.all([
-    dsh('cordis'), dsh('dsh-session'), dsh('dsh-session-projection'), dsh('dsh-settings'),
+  const [{ Context }, { SessionProjectionRegistry }, { SettingsProvider }] = await Promise.all([
+    dsh('cordis'), dsh('dsh-session-projection'), dsh('dsh-settings'),
   ])
   const ctx = new Context(), routes = new Map()
   let admitted = 0
-  new SessionStore(ctx); new SessionProjectionRegistry(ctx)
+  await installSessionServices(ctx, dsh); new SessionProjectionRegistry(ctx)
   const { installSettings } = await import('./native-settings-fixture.mjs')
   const attach = await installSettings(ctx, dsh)
   ctx.provide('webServer', { register(spec) { routes.set(spec.path, spec.handler); return () => routes.delete(spec.path) } })
@@ -264,7 +265,7 @@ test('native DSH settings drive the plugin, reject stale edits, and clean up on 
 
 test('real live Session supplies the current model without disk decoding', async t => {
   const f = await fixture(); t.after(f.close)
-  const session = f.ctx.sessions.create('12345678-1234-1234-1234-123456789abc', { meta: { cwd: '/tmp/fixture-project' } })
+  const session = await createSession(f.ctx, '12345678-1234-1234-1234-123456789abc', { meta: { cwd: '/tmp/fixture-project' } })
   const setModel = model => session.append('request/header', { reason: 'initial', header: { config: { provider: 'openrouter', model } } })
   setModel('gpt-5.6')
   assert.equal((await call(f.routes.get('/statusline/api/session-model'), { sessionId: session.id })).value.data.model, 'gpt-5.6')
@@ -279,7 +280,7 @@ test('mounted plugin publishes native offline subscription prices through the ac
   const { createAssistantMessage } = await dsh('dsh-llm')
   const route = { provider: 'codex', model: 'gpt-6-astra' }, usage = { inputTokens: 1000, outputTokens: 200, cacheReadTokens: 100 }
   const time = Date.now()
-  const session = f.ctx.sessions.create('session-42345678-1234-4234-8234-123456789abc', { seed: [
+  const session = await createSession(f.ctx, 'session-42345678-1234-4234-8234-123456789abc', { seed: [
     { type: 'turn/start', seq: 0, time, data: { turn: 1 } },
     { type: 'step/start', seq: 1, time, data: { turn: 1, step: 1 } },
     { type: 'request/header', seq: 2, time, data: { reason: 'initial', header: { config: route } } },
@@ -399,7 +400,7 @@ test('native DSH stream events reach SSE live, then real Session settlement repl
   const f = await fixture(); t.after(f.close)
   await f.ctx.settings.update('statusline-plus', { enabled: true, showTps: true })
   const { AssistantStreamAccumulator, createAssistantMessage, assistantStreamFirstTokenTime } = await dsh('dsh-llm')
-  const session = f.ctx.sessions.create('session-b2345678-1234-1234-1234-123456789abc', { meta: { cwd: '/tmp' } })
+  const session = await createSession(f.ctx, 'session-b2345678-1234-1234-1234-123456789abc', { meta: { cwd: '/tmp' } })
   const publicSessionId = session.id.replace(/^session-/, '')
   const req = new EventEmitter(), res = new EventEmitter(), frames = []
   Object.assign(req, { method: 'GET', url: '/statusline/api/tps?sessionId=' + publicSessionId, headers: { host: 'localhost' } })

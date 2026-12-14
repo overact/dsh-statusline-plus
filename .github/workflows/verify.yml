@@ -31,6 +31,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The suite against the DSH release npm currently calls latest. `package.json`
+  # pins an older devDependency, so without this a Host release that moves an API
+  # the tests drive (0.3.0 moved SessionStore and session creation) only shows up
+  # on a developer's machine. 0.3.0 needs Node ^24.22.3, hence its own job.
+  latest-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Install project dependencies
+        run: npm install --ignore-scripts --no-audit --no-fund --no-package-lock
+      - name: Test suite on the latest DSH release
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --no-package-lock --no-save @deepseek-ai/dsh@latest
+          node -e "console.log('DSH ' + require('@deepseek-ai/dsh/package.json').version)"
+          npm test
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15

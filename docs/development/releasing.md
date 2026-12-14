@@ -22,7 +22,7 @@ failed in the browser checks, and the version could only be skipped or the tag f
 5. Create and push the tag: `git tag -a v<version> -m v<version> && git push origin v<version>`.
 6. The tag runs `.github/workflows/release.yml`, in this order, each step only if the last passed:
    1. **Verify:** the whole of `verify.yml` on that commit again, including the oldest supported
-      DSH and the browser checks.
+      DSH, the latest DSH release (its own Node 24 job) and the browser checks.
    2. **npm:** checks the tag against `package.json`, the README badge and the CHANGELOG, then
       publishes with provenance. A version already on npm is skipped.
    3. **GitHub Release:** builds the two byte-identical assets,

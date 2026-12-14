@@ -176,7 +176,16 @@ Code against both sides of a known boundary.
 - **Test versions.** `package.json` pins an older DSH devDependency than a developer's
   local `node_modules` may hold, and CI installs without a lockfile. A suite can pass
   locally and fail on the tag, so run the fresh-install check in
-  [releasing.md](development/releasing.md).
+  [releasing.md](development/releasing.md). CI runs the suite three times: on the pinned
+  version, on the oldest supported one (0.2.0-rc.2), and in its own Node 24 job on npm's
+  `latest` DSH, because 0.3.0 needs Node ^24.22.3.
+- **Session services in tests.** 0.3.0 moved `SessionStore` to `dsh-session-store`
+  (`dsh-session` keeps only the type), made the projection registry inject a `sessionData`
+  service, replaced `sessions.create`/`fork` with data creation followed by `prepare`,
+  `enter` and `announce`, and dropped the registry's `checkpoint`/`restore` (state now
+  persists through its projection cache). `tests/native-session-store.cjs` mounts and
+  creates sessions on either shape; the checkpoint assertions run only where the Host has
+  checkpoints. The plugin's own code uses none of these.
 - **Optional services.** Reach `deepseekAccount`, `hmr` and `clientModules` through
   `ctx.get()` inside `try`, and treat them as possibly absent. `sshRemoteHostBridge` is
   negotiated through `ctx.inject`.

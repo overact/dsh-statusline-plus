@@ -5,6 +5,7 @@ const assert = require('node:assert/strict')
 const { createRequire } = require('node:module')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
+const { installSessionServices, createSession, hasCheckpoints } = require('./native-session-store.cjs')
 const { createSessionMetricsProjection, quoteUsage, tariffAt, COVERAGE_START, PRICING_AS_OF, MONEY_UNITS } = require('../lib/session-metrics')
 const { createPricingCatalog } = require('../lib/model-pricing')
 const { PeakScheduleSource } = require('../lib/peak-schedule')
@@ -389,10 +390,10 @@ test('session money overflow becomes an unpriced request and preserves previousl
 test('native DSH 0.2.0 projection registry registers, replays and publishes the runtime-defined wire key', async t => {
   const fromDsh = createRequire(process.env.DSH_PACKAGE_DIR ? join(process.env.DSH_PACKAGE_DIR, 'package.json') : require.resolve('@deepseek-ai/dsh/package.json'))
   const dsh = name => import(pathToFileURL(fromDsh.resolve('@deepseek-ai/' + name)).href)
-  const [{ Context }, { SessionStore }, { SessionProjectionRegistry }] = await Promise.all([dsh('cordis'), dsh('dsh-session'), dsh('dsh-session-projection')])
+  const [{ Context }, { SessionProjectionRegistry }] = await Promise.all([dsh('cordis'), dsh('dsh-session-projection')])
   const { createAssistantMessage } = await dsh('dsh-llm')
   const ctx = new Context(); t.after(() => ctx.fiber.dispose())
-  new SessionStore(ctx); new SessionProjectionRegistry(ctx)
+  await installSessionServices(ctx, dsh); new SessionProjectionRegistry(ctx)
   const definition = createSessionMetricsProjection(), changes = []
   const fiber = ctx.plugin({ name: 'metrics-fixture', inject: ['sessionProjections'], apply(scope) {
     scope.sessionProjections.register(definition)
@@ -406,7 +407,7 @@ test('native DSH 0.2.0 projection registry registers, replays and publishes the 
     { type: 'assistant/message', data: { turn: 1, step: 1, message: createAssistantMessage({ content: [], source: route }), usage,
       stream: [{ type: 'chunk', time: PEAK + 1, chunk: { type: 'usage', usage } }] }, seq: 3, time: PEAK + 1, surfaceOp: 'append' },
   ]
-  const session = ctx.sessions.create('session-f2345678-1234-4234-8234-123456789abc', { seed })
+  const session = await createSession(ctx, 'session-f2345678-1234-4234-8234-123456789abc', { seed })
   const snapshot = ctx.sessionProjections.snapshot(session, ['statuslineMetrics'])
   assert.equal(snapshot.values.statuslineMetrics.session.amountCny, 10.04)
   session.append('turn/start', { turn: 2 })
@@ -414,8 +415,11 @@ test('native DSH 0.2.0 projection registry registers, replays and publishes the 
   assert.equal(wire.currentTurn, undefined)
   assert.equal(ctx.sessionProjections.stateOf(session, 'statuslineMetrics').turn, 2)
   assert.ok(changes.some(change => change.key === 'statuslineMetrics'))
-  const checkpoint = ctx.sessionProjections.checkpoint(session)
-  assert.equal(ctx.sessionProjections.viewCheckpoint(checkpoint).statuslineMetrics.session.amountCny, 10.04)
+  // 0.2.x checkpoints; 0.3.0 persists projection state through its cache instead.
+  if (hasCheckpoints(ctx)) {
+    const checkpoint = ctx.sessionProjections.checkpoint(session)
+    assert.equal(ctx.sessionProjections.viewCheckpoint(checkpoint).statuslineMetrics.session.amountCny, 10.04)
+  }
   await fiber.dispose()
   assert.equal(ctx.sessionProjections.snapshot(session, ['statuslineMetrics']).values.statuslineMetrics, undefined)
 })

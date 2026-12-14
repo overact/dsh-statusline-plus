@@ -5,6 +5,7 @@ const assert = require('node:assert/strict')
 const { createRequire } = require('node:module')
 const { join } = require('node:path')
 const { pathToFileURL } = require('node:url')
+const { installSessionServices, createSession, forkSession, hasCheckpoints } = require('./native-session-store.cjs')
 const { createToolActivityProjection, HISTORY_LIMIT } = require('../lib/tool-activity')
 
 function fold(inheritedEventCount = 0) {
@@ -208,18 +209,18 @@ test('unrelated events retain exact state/view references and checkpoints contin
 test('native DSH 0.2.0 registry registers, folds PTC, restores checkpoints and tears down the wire capability', async t => {
   const fromDsh = createRequire(process.env.DSH_PACKAGE_DIR ? join(process.env.DSH_PACKAGE_DIR, 'package.json') : require.resolve('@deepseek-ai/dsh/package.json'))
   const dsh = name => import(pathToFileURL(fromDsh.resolve('@deepseek-ai/' + name)).href)
-  const [{ Context }, { SessionStore }, { SessionProjectionRegistry }, { createToolResultMessage, createAssistantMessage }] = await Promise.all([
-    dsh('cordis'), dsh('dsh-session'), dsh('dsh-session-projection'), dsh('dsh-llm'),
+  const [{ Context }, { SessionProjectionRegistry }, { createToolResultMessage, createAssistantMessage }] = await Promise.all([
+    dsh('cordis'), dsh('dsh-session-projection'), dsh('dsh-llm'),
   ])
   const ctx = new Context(); t.after(() => ctx.fiber.dispose())
-  new SessionStore(ctx); new SessionProjectionRegistry(ctx)
+  await installSessionServices(ctx, dsh); new SessionProjectionRegistry(ctx)
   const definition = createToolActivityProjection(), changes = []
   const fiber = ctx.plugin({ name: 'tool-activity-fixture', inject: ['sessionProjections'], apply(scope) {
     scope.sessionProjections.register(definition)
     scope.sessionProjections.onChanged((_session, key, value) => changes.push({ key, value }))
   } })
   await fiber.await()
-  const session = ctx.sessions.create('session-12345678-1234-4234-8234-123456789abc')
+  const session = await createSession(ctx, 'session-12345678-1234-4234-8234-123456789abc')
   session.append('turn/start', { turn: 1 }); session.append('step/start', { turn: 1, step: 1 })
   session.append('assistant/message', { turn: 1, step: 1, stream: [], message: createAssistantMessage({
     source: { provider: 'fixture', model: 'fixture' }, content: [{ type: 'tool-call', id: 'root', name: 'run_code', arguments: '{"fixture":true}' }],
@@ -229,9 +230,10 @@ test('native DSH 0.2.0 registry registers, folds PTC, restores checkpoints and t
   session.append('tool/ptc-dispatch-start', nested)
   const running = ctx.sessionProjections.snapshot(session, ['statuslineToolActivity']).values.statuslineToolActivity
   assert.equal(running.activeCount, 2); assert.equal(running.tools[1].name, 'read_file')
-  const checkpoint = ctx.sessionProjections.checkpoint(session)
-  assert.equal(ctx.sessionProjections.viewCheckpoint(checkpoint).statuslineToolActivity.activeCount, 2)
-  const child = ctx.sessions.fork(session, undefined, 'session-12345678-1234-4234-8234-123456789abd')
+  // 0.2.x checkpoints; 0.3.0 persists projection state through its cache instead.
+  const checkpoint = hasCheckpoints(ctx) ? ctx.sessionProjections.checkpoint(session) : null
+  if (checkpoint) assert.equal(ctx.sessionProjections.viewCheckpoint(checkpoint).statuslineToolActivity.activeCount, 2)
+  const child = await forkSession(ctx, session, undefined, 'session-12345678-1234-4234-8234-123456789abd')
   const inherited = ctx.sessionProjections.snapshot(child, ['statuslineToolActivity']).values.statuslineToolActivity
   assert.deepEqual(inherited.tools, []); assert.equal(inherited.turn, null); assert.equal(inherited.phase, 'stopped')
   assert.ok(child.snapshotEvents().some(event => event.type === 'tool/result' && event.data.error?.code === 'TOOL_OUTCOME_UNKNOWN'))
@@ -245,9 +247,11 @@ test('native DSH 0.2.0 registry registers, folds PTC, restores checkpoints and t
   const finished = ctx.sessionProjections.snapshot(session, ['statuslineToolActivity']).values.statuslineToolActivity
   assert.equal(finished.activeCount, 0); assert.equal(finished.phase, 'stopped')
   assert.deepEqual(finished.tools.map(tool => tool.status), ['completed', 'completed'])
-  const floor = ctx.sessionProjections.restoreFloor(checkpoint)
-  const restored = ctx.sessionProjections.restore(checkpoint, session.snapshotEvents(floor), floor, session.header, session.inheritedEventCount)
-  assert.deepEqual(restored.snapshot.values.statuslineToolActivity, finished)
+  if (checkpoint) {
+    const floor = ctx.sessionProjections.restoreFloor(checkpoint)
+    const restored = ctx.sessionProjections.restore(checkpoint, session.snapshotEvents(floor), floor, session.header, session.inheritedEventCount)
+    assert.deepEqual(restored.snapshot.values.statuslineToolActivity, finished)
+  }
   assert.ok(changes.some(change => change.key === 'statuslineToolActivity' && change.value.activeCount === 2))
   await fiber.dispose()
   assert.equal(ctx.sessionProjections.snapshot(session, ['statuslineToolActivity']).values.statuslineToolActivity, undefined)
