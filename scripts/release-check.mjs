@@ -49,8 +49,18 @@ export function validateAssets(assets, version) {
   return { ok: missing.length === 0 && sameDigest, names, missing, found, digests, sameDigest }
 }
 
+// npm 12 wraps every `npm view --json` result in an array, one element per
+// matched package (`[{"latest":"0.2.5"}]`); older npm prints the object itself.
+// A single element is that object. Several cannot be told apart, so they fail
+// rather than being guessed.
+function distTagsObject(value) {
+  if (Array.isArray(value)) return value.length === 1 ? distTagsObject(value[0]) : null
+  return value && typeof value === 'object' ? value : null
+}
+
 export function validateNpmTags(version, distTags) {
-  const tags = distTags && typeof distTags === 'object' && !Array.isArray(distTags) ? distTags : null
+  if (Array.isArray(distTags) && distTags.length > 1) return { ok: false, detail: 'npm returned ' + distTags.length + ' dist-tag sets' }
+  const tags = distTagsObject(distTags)
   if (!tags) return { ok: false, detail: 'no dist-tags returned' }
   const matching = Object.keys(tags).filter(tag => tags[tag] === version)
   if (matching.length === 0) return { ok: false, detail: 'version not published' }
