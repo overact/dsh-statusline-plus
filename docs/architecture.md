@@ -160,6 +160,15 @@ Code against both sides of a known boundary.
   their own width (380px): a long rule sentence or error note must wrap in a reading
   column, not stretch across the window (issue #2). The cap has to outrank the base
   `.slp-panel` max-width.
+- **List-slot entry wrappers.** DSH 0.3.0 wraps every entry of a `list` slot in its own
+  `display:contents` `[data-slot-item]`; 0.2.x renders entries straight into the
+  `[data-slot]` anchor. `single` and `keyed` slots gain no wrapper. Every slot this plugin
+  fills except `conversation.input.model.label` is a list, and so is its own
+  `statusline-plus.dock.item`. A selector that walks from the anchor to an entry must match
+  both shapes, and DOM code that measures Host content must step into `display:contents`
+  wrappers, which have no client rects. Only the bottom row relied on the 0.2 shape; see
+  [the bottom row](features/bottom-bar/README.md). `verify-ui --panel responsive` runs both
+  shapes through `hostDock`.
 - **Session reads and agent counts.** `readLiveSessionModel` reads `session.snapshotEvents()`
   when present and falls back to `session.readEvents(from)` (DSH 0.3.0 `SessionData`).
   `activeSessionCount` (`lib/restart.js`) prefers `agents.roots()` and, when falling back
