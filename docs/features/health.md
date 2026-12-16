@@ -1,8 +1,8 @@
 # Health: what the plugin says when one of its own surfaces fails
 
 Two things can make this plugin render less than it should without leaving a trace a
-user can act on. Both are now reported in Settings, in one banner, and nothing is
-shown when everything is fine.
+user can act on. Both are now reported in the settings form (Settings and the Plugins
+page), in one banner, and nothing is shown when everything is fine.
 
 ## 1. The browser bundle and the host half disagree
 

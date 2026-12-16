@@ -1,5 +1,11 @@
 # Release notes
 
+## 0.2.7
+
+- The StatusLine settings form is now also shown directly on the Plugins page (Plugins → dsh-statusline-plus) and stays in sync with Settings.
+- Colours follow the Host theme tokens on dark and custom themes, including the restart update button and step marks; the TPS tooltip is now one concise line.
+- DSH updates no longer drop warnings about official plugin compatibility from the runner output.
+
 ## 0.2.6
 
 **Fixes.** The settings page shows the new version right after an in-place update, and the restart button no longer fails an update that already happened. Tested on DSH 0.3.0-rc.1, and CI now runs the tests on the newest DSH release too.

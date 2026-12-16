@@ -47,9 +47,12 @@ rate table numerically (the rule check reads wording) and only ever reports;
 | `conversation.session.header.actions` | `HeaderChip`: quotas and the peak chip |
 | `conversation.input.model.label` | `ModelQuotaLabel`: the quota rail on the model button (empty session) and on each picker row |
 | `sidebar.footer.action` | `PeakFooterDot`, `RestartFooterButton` |
-| `settings.section` | `SettingsPage` |
+| `settings.section` | `SettingsPage`, listed in Settings and claimed by the plugin row's Configure control |
+| `plugins.bundle.config` | The same `SettingsPage` embedded on the `dsh-statusline-plus` bundle page (key = package name) |
 
 `dsh.client.inject` in `package.json` lists the Host client modules the bundle needs.
+The two settings registrations share one `configForms` scope and `configSnapshot`, so an
+edit saved in either place updates the other. See [features/settings.md](features/settings.md).
 
 ## Routes
 

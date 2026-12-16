@@ -22,7 +22,7 @@ record what they cannot show, so correct a page in the same change when it goes 
 | TPS | [features/bottom-bar/tps.md](features/bottom-bar/tps.md) |
 | Cost estimate, rate cards | [features/bottom-bar/cost.md](features/bottom-bar/cost.md) |
 | Subagent and tool activity | [features/bottom-bar/activity.md](features/bottom-bar/activity.md) |
-| Settings page, saving, validation, reset | [features/settings.md](features/settings.md) |
+| Settings form (Settings and Plugins pages), saving, validation, reset | [features/settings.md](features/settings.md) |
 | The health banner: wire mismatch, a slot entry that threw | [features/health.md](features/health.md) |
 | UI language, locale dictionaries, live switch | [features/i18n.md](features/i18n.md) |
 | Update button, in-place install, hot swap of both halves | [features/self-update.md](features/self-update.md) |
@@ -41,7 +41,7 @@ docs/
 |   |-- peak-hours.md         DeepSeek peak indicators
 |   |-- reset-alerts.md       Provider-wide reset notices
 |   |-- bottom-bar/           Composer row: layout, then one page per component
-|   |-- settings.md           Settings page
+|   |-- settings.md           Settings form (Settings and Plugins pages)
 |   |-- health.md             Health banner: wire mismatch, crashed slot entries
 |   |-- i18n.md               UI language, locale dictionaries, live switch
 |   |-- self-update.md        Update button

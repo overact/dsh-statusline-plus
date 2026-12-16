@@ -14,7 +14,9 @@ page through `plugins.bundle.config` keyed by `dsh-statusline-plus`. The embedde
 passes `embedded: true`, drops the page header chrome (version, update button and
 description) that the plugin manager already draws, and shares the same `configForms`
 scope and `configSnapshot`, so an edit saved on one side updates the other. The version
-check is skipped in the embedded copy.
+check is skipped in the embedded copy. The plugin manager also gives the bundle's row a
+Configure control because the `settings.section` entry's module matches the row; that row
+page renders the full `SettingsPage` through `settings.section.view`.
 
 `SettingsPage`, `useSettingsForm`, `apiSetConfig`, `apiResetConfig`, `useConfigSnapshot`, `RESET_KEYS` in
 `lib/client.js`; `DEFAULT_CONFIG`, `sanitizeConfig`, `SettingsSchema`, `rawConfigProblems`,

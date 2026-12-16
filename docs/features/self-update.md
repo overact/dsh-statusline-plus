@@ -1,7 +1,9 @@
 # Self-update
 
-When npm publishes a newer version, the settings header shows a button naming it. One click
-installs in place, and the Host swaps the new copy into the running profile.
+When npm publishes a newer version, the Settings page header shows a button naming it. One
+click installs in place, and the Host swaps the new copy into the running profile. The
+embedded copy on the Plugins page skips this check and button because the plugin manager
+already shows the version and its own update controls.
 
 ## Code
 
@@ -11,8 +13,8 @@ in `useUpdateInstall` (`lib/client.js`).
 
 ## Checking
 
-The settings title shows the running version (`loaded`, or `installed` when the Host does
-not report `loaded`); a live swap updates it to the new version.
+The Settings page title shows the running version (`loaded`, or `installed` when the Host
+does not report `loaded`); a live swap updates it to the new version.
 
 `loaded` is not simply the version `lib/update.js` read when it was evaluated. HMR
 re-evaluates only modules whose files changed, so a release that changes no host file
