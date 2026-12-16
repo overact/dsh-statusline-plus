@@ -16,7 +16,7 @@ function options(args) {
       opts[arg.slice(2)] = value
     } else throw new Error('Unknown option: ' + arg)
   }
-  if (!['all', 'cost', 'subagents', 'chip', 'magpie-accounts', 'mobile', 'modelbar', 'responsive', 'restart', 'reset'].includes(opts.panel)) throw new Error('--panel must be cost, subagents, chip, magpie-accounts, mobile, modelbar, responsive, restart, reset or all')
+  if (!['all', 'cost', 'subagents', 'chip', 'magpie-accounts', 'mobile', 'modelbar', 'responsive', 'restart', 'reset', 'plugin-page'].includes(opts.panel)) throw new Error('--panel must be cost, subagents, chip, magpie-accounts, mobile, modelbar, responsive, restart, reset, plugin-page or all')
   if (opts.live && ['responsive', 'restart', 'reset'].includes(opts.panel)) throw new Error('Responsive, restart and reset verification use fixture state and are offline only')
   if (opts.live && !opts.session) throw new Error('--live requires an explicitly selected --session ID')
   return opts
@@ -1356,6 +1356,55 @@ async function verifyContextSplit(folder, errors) {
   } finally { await page.close() }
 }
 
+// The same settings form is registered twice: in Settings and on the Plugins
+// page through plugins.bundle.config. The plugin page embeds it without the
+// page header the plugin manager already draws, and edits flow both ways.
+async function verifyPluginPage(folder, errors) {
+  const page = await browser.newPage({ viewport: { width: 900, height: 1000 } })
+  page.setDefaultTimeout(8000)
+  page.on('pageerror', error => errors.push('plugin-page: ' + error.message))
+  try {
+    await mountResponsiveFixture(page, { pluginPage: true })
+    const embedded = page.locator('#fixture-plugin-page .slp-set')
+    const settings = page.locator('#fixture-settings-page .slp-set')
+    await embedded.waitFor(); await settings.waitFor()
+    if (await embedded.getAttribute('data-embedded') !== 'true') throw new Error('Plugin page form is not marked embedded')
+    if (await settings.getAttribute('data-embedded') !== null) throw new Error('Settings page form was marked embedded')
+    if (await embedded.locator(':scope > .slp-set-head .slp-version').count() ||
+        await embedded.locator(':scope > .slp-set-head .slp-update').count() ||
+        await embedded.locator(':scope > .slp-set-desc').count()) {
+      throw new Error('Plugin page form repeats header chrome the plugin manager already draws')
+    }
+    if (!await settings.locator(':scope > .slp-set-desc').count()) throw new Error('Settings page lost its description')
+    const entries = await page.evaluate(() => ({
+      bundle: window.slpSlots.entriesOfSlot('plugins.bundle.config').map(entry => entry.options.key),
+      settings: window.slpSlots.entriesOfSlot('settings.section').map(entry => entry.options.id),
+    }))
+    if (entries.bundle.join() !== 'dsh-statusline-plus') throw new Error('plugins.bundle.config key: ' + entries.bundle.join())
+    if (!entries.settings.includes('statusline-plus')) throw new Error('settings.section registration missing')
+    const embeddedToggle = embedded.getByRole('checkbox', { name: 'Hide bottom status line on narrow screens', exact: true })
+    const settingsToggle = settings.getByRole('checkbox', { name: 'Hide bottom status line on narrow screens', exact: true })
+    const initial = await embeddedToggle.isChecked()
+    await embeddedToggle.click()
+    await page.clock.runFor(750)
+    await page.waitForFunction(expected => {
+      const boxes = [...document.querySelectorAll('#fixture-settings-page input[name="hideBottomOnNarrow"]')]
+      return boxes.length === 1 && boxes[0].checked === expected
+    }, !initial)
+    await settingsToggle.click()
+    await page.clock.runFor(750)
+    await page.waitForFunction(expected => {
+      const boxes = [...document.querySelectorAll('#fixture-plugin-page input[name="hideBottomOnNarrow"]')]
+      return boxes.length === 1 && boxes[0].checked === expected
+    }, initial)
+    const mutations = await page.evaluate(() => window.slpResponsive.mutations)
+    if (mutations.length < 2) throw new Error('Both forms did not save: ' + JSON.stringify(mutations))
+    const screenshot = join(folder, 'plugin-page-settings.png')
+    await page.locator('#fixture-plugin-page').screenshot({ path: screenshot, animations: 'disabled' })
+    return { panel: 'plugin-page', sync: 'plugin page → settings → plugin page', screenshot: relative(root, screenshot) }
+  } finally { await page.close() }
+}
+
 // The Host's dock holds the list slot's anchor and, after it, the native context
 // ring. The plugin flattens that dock into one row: native stats, ring, then its
 // own row, on one centre line. DSH 0.3.0 wraps each list entry in a
@@ -1462,6 +1511,7 @@ try {
   if (!opts.live && ['all', 'mobile'].includes(opts.panel)) checks.push(await verifyMobile(page, folder))
   if (!opts.live && ['all', 'restart'].includes(opts.panel)) checks.push(await verifyRestart(page, folder))
   if (!opts.live && ['all', 'reset'].includes(opts.panel)) checks.push(await verifyReset(page, folder))
+  if (!opts.live && ['all', 'plugin-page'].includes(opts.panel)) checks.push(await verifyPluginPage(folder, errors))
   if (!opts.live && ['all', 'cost'].includes(opts.panel)) checks.push(await verifyContextSplit(folder, errors))
   if (!opts.live && ['all', 'responsive'].includes(opts.panel)) checks.push(await verifyHealth(folder, errors))
   if (!opts.live && ['all', 'responsive'].includes(opts.panel)) checks.push(await verifyProviderFill(folder, errors))

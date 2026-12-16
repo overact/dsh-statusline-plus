@@ -78,7 +78,7 @@ When npm publishes a newer version of this plugin, the settings header shows an 
 
 ## Settings
 
-Open **DSH Web → Settings → Statusline**. Settings are saved under `statusline-plus` in the native profile and apply as you change them.
+Open **DSH Web → Settings → Statusline**, or **Plugins → dsh-statusline-plus**; both show the same options and stay in sync. Settings are saved under `statusline-plus` in the native profile and apply as you change them.
 
 <p><img src="docs/images/settings.png" width="620" alt="Bottom status line settings: narrow-screen switch, layout presets, component switches with ordering, and a live preview of the row"></p>
 
@@ -204,7 +204,7 @@ dsh plugin --profile web add dsh-statusline-plus
 
 ### 设置
 
-打开 **DSH 网页端 → 设置 → 状态栏**，调整显示、排序、预设、顶栏额度、账号来源及缓存；截图与完整选项表见上文 [Settings](#settings)。设置里只填写凭据引用（环境变量名），密钥只在宿主侧解析。DeepSeek 有两种计费方式：`deepseek`／`deepseek-official` 使用 `DEEPSEEK_API_KEY` 查询按量余额；`deepseek-account` 读取登录账号余额，不需要 API Key。预设只改底部组件；恢复默认会保留凭据引用、账号、仓库路径和各来源开关。
+打开 **DSH 网页端 → 设置 → 状态栏**，或 **Plugins → dsh-statusline-plus**；两处展示同一份选项并保持同步。调整显示、排序、预设、顶栏额度、账号来源及缓存；截图与完整选项表见上文 [Settings](#settings)。设置里只填写凭据引用（环境变量名），密钥只在宿主侧解析。DeepSeek 有两种计费方式：`deepseek`／`deepseek-official` 使用 `DEEPSEEK_API_KEY` 查询按量余额；`deepseek-account` 读取登录账号余额，不需要 API Key。预设只改底部组件；恢复默认会保留凭据引用、账号、仓库路径和各来源开关。
 
 ### 说明
 

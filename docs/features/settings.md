@@ -1,13 +1,20 @@
 # Settings page
 
-The **Statusline** section under DSH Web settings. Settings are saved under
-`statusline-plus` in the native profile. The user-facing table is in the
-[root README](../../README.md#settings).
+The **Statusline** section under DSH Web settings, and the same form embedded on the
+plugin's page in the Plugins panel. Settings are saved under `statusline-plus` in the
+native profile. The user-facing table is in the [root README](../../README.md#settings).
 
 ## Code
 
 The header shows the running plugin version from the same `/statusline/api/version`
 check that drives the update button.
+
+Both surfaces render `SettingsPage`: Settings through `settings.section`, and the Plugins
+page through `plugins.bundle.config` keyed by `dsh-statusline-plus`. The embedded copy
+passes `embedded: true`, drops the page header chrome (version, update button and
+description) that the plugin manager already draws, and shares the same `configForms`
+scope and `configSnapshot`, so an edit saved on one side updates the other. The version
+check is skipped in the embedded copy.
 
 `SettingsPage`, `useSettingsForm`, `apiSetConfig`, `apiResetConfig`, `useConfigSnapshot`, `RESET_KEYS` in
 `lib/client.js`; `DEFAULT_CONFIG`, `sanitizeConfig`, `SettingsSchema`, `rawConfigProblems`,
@@ -99,5 +106,6 @@ route is a thin wrapper around it.
 ## Tests
 
 `npm run verify -- --files lib/config.js lib/client.js --ui responsive`.
+`npm run verify:ui -- --panel plugin-page` checks the Plugins-page copy and the two-way sync.
 `tests/statusline.test.js`, `tests/dsh-integration.test.js`,
 `tests/client-lifecycle.test.js`.
