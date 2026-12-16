@@ -332,9 +332,17 @@ async function verifyRestart(page, folder) {
   const progress = page.locator('.slp-rs-progress')
   await progress.waitFor()
   await page.clock.runFor(350)
+  const busyAnim = await button.locator('.slp-rs-power').evaluate(node => getComputedStyle(node).animationName)
+  if (busyAnim !== 'slp-rs-busy') throw new Error('Busy restart button should pulse, not rotate: ' + busyAnim)
   await progress.locator('.slp-rs-step[data-step="stop"][data-state="active"]').waitFor()
   const spin = await progress.locator('.slp-rs-step[data-step="stop"] .slp-rs-step-dot').evaluate(node => getComputedStyle(node).animationName)
   if (spin !== 'slp-rs-spin') throw new Error('Active update step is not animated: ' + spin)
+  // The Host answers 401 while its connection auth disposes on stop or is
+  // still starting. That transient refusal must not fail the update panel.
+  await page.evaluate(() => { window.slpRestart.authFailures = 1 })
+  await page.clock.runFor(300)
+  if (await progress.getAttribute('data-state') !== 'running') throw new Error('A transient 401 during the bounce failed the update panel')
+  await progress.locator('.slp-rs-step[data-step="stop"][data-state="active"]').waitFor()
   for (const [phase, step] of [['installing', 'install'], ['reconciling', 'reconcile'], ['starting', 'start']]) {
     await page.evaluate(phase => { window.slpRestart.job.phase = phase }, phase)
     await page.clock.runFor(300)

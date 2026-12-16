@@ -84,7 +84,9 @@ The footer button is a direct `<button>` with a direct `<svg>` power icon. A gen
 footer-action normaliser such as `dsh-ui-tweaks` forces that button's colour to the grey
 label token, so the update marker cannot use `currentColor`. It is a child
 `.slp-rs-update-badge` with its own success colour and a small up arrow; the grey power
-icon stays untouched. The badge and ring stop animating under `prefers-reduced-motion`.
+icon stays untouched. While a flow runs the power icon breathes with a small opacity/scale
+pulse; it never rotates (only the progress-step spinner rotates). The badge, ring and busy
+pulse stop animating under `prefers-reduced-motion`.
 
 Choosing Update DSH replaces the confirmation dialog with a modal progress panel, whose
 first active step is already the stop (the request is accepted before the service goes
@@ -99,8 +101,13 @@ The active step spins, completed steps get a check, and an indeterminate bar mov
 npm works. npm exposes no trustworthy percentage, so the page never invents one.
 `已用时 N 秒` and the log path carry the real state. The panel stays open while the Host
 is down: an unreachable probe keeps the last known step active instead of jumping ahead,
-and the page reconnects on the same origin to read the runner's job. It reloads 500 ms
-after the new process reports the requested version. Failure, `rolled-back`,
+and the page reconnects on the same origin to read the runner's job. While the Host is
+unreachable during an update, the detail line says the service is stopped and the install
+continues in the background. Probes time out after 8 seconds so a dead keep-alive
+connection cannot freeze the loop. A 401/403 from the Host is also transient while its
+connection auth disposes on stop or is still starting; only a sustained refusal (60 s)
+ends the flow as `refused`. It reloads 500 ms after the new process reports the requested
+version (or the running job's version, for a tab that joined another run). Failure, `rolled-back`,
 `stale-version` and `unknown` states keep the panel with recovery actions: Retry where the
 Host is back, Copy log command when a log path is known, Reload now for an unknown result,
 and Dismiss. The update deadline is 15 minutes.
@@ -189,10 +196,11 @@ job file is written atomically with mode 0600.
 The new process reports `hostVersion` in the restart status. `hostVersion` reads the
 package that owns the running bin first, so a stale profile dependency cannot report an
 older version than the process that is actually running. The page accepts `done` only
-when the pid changed, `ready` is true, and `hostVersion` equals the requested version. A
-new pid with an older version, or with no version at all, is `stale-version`; the panel
-says to check the service unit's `ExecStart`. A rolled-back update returns the old
-version and is not silently reloaded as success.
+when the pid changed, `ready` is true, and `hostVersion` equals the requested version (the
+job's own version for a tab that joined another run). A new pid with an older version, or
+with no version at all, is `stale-version`; the panel says to check the service unit's
+`ExecStart`. A rolled-back update returns the old version and is not silently reloaded as
+success.
 
 `npm install -g` is never run inside the Host: it replaces the package tree the process
 executes from, and an interrupted install can leave the `dsh` command without regenerated
@@ -211,7 +219,10 @@ reported as a failed restart. A real non-zero exit still becomes `failed` with r
 ## Progress state
 
 `restart.status()` carries `soft`, `full`, `unit`, `pid`, `hostVersion`, `profile`, the
-run phase, the active-session count and the current `job`. `restartStep` maps a probe
+run phase, `jobId` (this process's current run id, null on a fresh process), the
+active-session count and the current `job`. A tab that joined another run with `409` has
+no job id of its own, so `restartStep` filters the job by the Host's `jobId` and follows
+the version that job installs instead of its stale page offer. `restartStep` maps a probe
 (reading `data.job` only during an update flow — when `expectedVersion` or `jobId` is set —
 so an old job file on disk cannot hijack a subsequent Reload or Full restart probe):
 
@@ -267,6 +278,8 @@ return on the next settings visit.
 `tests/client-lifecycle.test.js`. The UI smoke check `npm run verify -- --ui restart`
 mounts the real footer button and dialog against an offline fetch fixture, asserts the
 green badge survives a simulated footer `!important` colour rule, advances the four job
-phases, checks the active-step animation, renders the rolled-back actions, and opens the
-dialog against a Host that no longer offers the update the badge showed. No test runs
-a real `systemctl stop`, npm install or DSH restart.
+phases, checks that the busy button pulses instead of rotating and that the active step
+animates, survives a transient 401 during the bounce, renders the rolled-back actions, and
+opens the dialog against a Host that no longer offers the update the badge showed. The
+client tests also pin a watcher ignoring the previous run's job and following the running
+job's version. No test runs a real `systemctl stop`, npm install or DSH restart.

@@ -123,7 +123,7 @@ export async function mountResponsiveFixture(page, { dockData = false, deepseek 
     const activity = window.slpResponsive
     // The footer button's update flow reads and advances this state. A test can
     // set `job.phase` or the new pid/version between polls to drive the panel.
-    window.slpRestart = { pid: 1, ready: true, hostVersion: '0.2.2-rc.1', job: null }
+    window.slpRestart = { pid: 1, ready: true, hostVersion: '0.2.2-rc.1', job: null, authFailures: 0 }
     const NativeObserver = window.ResizeObserver
     window.ResizeObserver = class {
       constructor(callback) { this.native = new NativeObserver(callback); activity.observers.push(this) }
@@ -201,6 +201,12 @@ export async function mountResponsiveFixture(page, { dockData = false, deepseek 
       }
       if (url.indexOf('/statusline/api/restart') === 0) {
         const state = window.slpRestart
+        // The Host's connection auth answers 401 while it disposes on stop or
+        // is still starting; the progress poll must ride that out.
+        if (String(options.method || 'GET').toUpperCase() !== 'POST' && state.authFailures > 0) {
+          state.authFailures -= 1
+          return { status: 401, ok: false, json: async () => { throw new Error('unauthorized') } }
+        }
         if (String(options.method || 'GET').toUpperCase() === 'POST') {
           const body = JSON.parse(options.body || '{}')
           activity.restartRequests.push(body)

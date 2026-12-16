@@ -2707,6 +2707,13 @@ test('update probes follow the job across the bounce and verify the new version'
     { step: 'done' }, 'a stale completed update job never shadows a soft reload')
   assert.deepEqual(h.restartStep(probe(200, { pid: 8, ready: true, phase: 'idle', job: { id: 'old', phase: 'rolled-back', error: 'unhealthy' } }), 7, null, null),
     { step: 'done' }, 'a stale rolled-back update job never hijacks a plain restart')
+  assert.deepEqual(h.restartStep(probe(200, { pid: 7, phase: 'updating', jobId: 'new', job: job('failed', { error: 'install-failed' }) }), 7, '0.2.2', null),
+    { step: 'stopping' }, 'a watcher ignores the previous run\'s job while the new run has not written one')
+  const newer = h.restartStep(probe(200, { pid: 8, ready: true, hostVersion: '0.2.3', job: job('healthy', { version: '0.2.3' }) }), 7, '0.2.2', null)
+  assert.equal(newer.step, 'done', 'a watcher trusts the version the job installs over its stale page offer')
+  const stillOld = h.restartStep(probe(200, { pid: 8, ready: true, hostVersion: '0.2.2', job: job('healthy', { version: '0.2.3' }) }), 7, '0.2.2', null)
+  assert.equal(stillOld.step, 'stale-version')
+  assert.equal(stillOld.expected, '0.2.3')
 })
 
 test('update progress marks the active, done, skipped and failed steps', () => {

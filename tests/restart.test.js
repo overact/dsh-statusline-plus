@@ -20,7 +20,7 @@ function fakeSpawn(codes = {}) {
 
 function resetState() {
   const state = restartState()
-  Object.assign(state, { seq: 0, phase: 'idle', mode: null, reason: null, at: 0 })
+  Object.assign(state, { seq: 0, phase: 'idle', mode: null, reason: null, jobId: null, at: 0 })
 }
 
 const flush = () => new Promise(resolve => setImmediate(resolve))
@@ -163,6 +163,7 @@ test('status carries the active profile, the running host version and the update
   const status = controller.status()
   assert.equal(status.profile, 'web')
   assert.deepEqual(status.job, { id: 'job-1', phase: 'installing' })
+  assert.equal(status.jobId, null)
   assert.ok(status.hostVersion === null || typeof status.hostVersion === 'string')
 })
 
@@ -194,6 +195,7 @@ test('update request forwards profileContext as profile and unlocks if the watch
   const started = controller.request('update', { version: '0.3.0-alpha.1' })
   assert.equal(started.ok, true)
   await settle()
+  assert.equal(controller.status().jobId, started.jobId, 'the status names the current run so a watcher can ignore a stale job')
   assert.deepEqual(received.profile, { name: 'web', dir: '/tmp/web' }, 'hostUpdater.start receives profile, not profileContext')
   assert.equal(controller.request('reload').ok, false, 'in-flight update blocks concurrent requests')
   // Watchdog writes terminal failure while the Host is still alive.
