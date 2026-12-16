@@ -209,6 +209,21 @@ async function verifyCost(page, folder, live) {
   if (surfaces.painted === surfaces.overlay) throw new Error('The peek is painted with the overlay scale, not the menu surface: ' + surfaces.painted)
   if (await trigger.evaluate(node => getComputedStyle(node, '::after').display !== 'block')) throw new Error('The peek disappeared before it could be read')
   if (!/API reference cost/.test(peekText)) throw new Error('The peek does not carry the chip detail: ' + peekText)
+  // Host themes write tokens on <body>; a custom theme must repaint the peek.
+  const themedSurface = await page.evaluate(() => {
+    const body = document.body
+    const freeze = document.createElement('style')
+    freeze.textContent = '*{transition:none!important}'
+    document.head.append(freeze)
+    const previous = body.style.getPropertyValue('--dsw-specific-menu')
+    body.style.setProperty('--dsw-specific-menu', 'rgb(10, 20, 30)')
+    const painted = getComputedStyle(document.querySelector('.slp-cost-trigger'), '::after').backgroundColor
+    if (previous) body.style.setProperty('--dsw-specific-menu', previous)
+    else body.style.removeProperty('--dsw-specific-menu')
+    freeze.remove()
+    return painted
+  })
+  if (themedSurface !== 'rgb(10, 20, 30)') throw new Error('The peek ignored a body-level custom theme token: ' + themedSurface)
   const boxAfter = await trigger.boundingBox()
   if (Math.abs(boxAfter.width - boxBefore.width) > 0.5 || Math.abs(boxAfter.height - boxBefore.height) > 0.5) throw new Error('Showing the peek changed the chip layout')
   // The peek is wider than the chip and grows leftwards from the chip's right edge,
@@ -227,6 +242,22 @@ async function verifyCost(page, folder, live) {
   if (rowCount < 3) throw new Error('Missing Input/Cache/Output breakdown')
   const tokens = await panel.locator('.slp-cost-tokens').allTextContents()
   if (tokens.length < 3 || tokens.some(text => !/^\d+(?:\.\d+)?[KM]$/.test(text))) throw new Error('Missing compact token counts; an older Host may need reloading')
+  // The cost accent resolves the brand token on the element. A :root alias would
+  // freeze the light fallback because Host themes write their tokens on <body>.
+  const themedAccent = await page.evaluate(() => {
+    const body = document.body
+    const freeze = document.createElement('style')
+    freeze.textContent = '*{transition:none!important}'
+    document.head.append(freeze)
+    const previous = body.style.getPropertyValue('--dsw-alias-brand-primary')
+    body.style.setProperty('--dsw-alias-brand-primary', 'rgb(12, 34, 56)')
+    const output = getComputedStyle(document.querySelector('.slp-cost-panel .slp-cost-swatch[data-kind="output"]')).backgroundColor
+    if (previous) body.style.setProperty('--dsw-alias-brand-primary', previous)
+    else body.style.removeProperty('--dsw-alias-brand-primary')
+    freeze.remove()
+    return output
+  })
+  if (themedAccent !== 'rgb(12, 34, 56)') throw new Error('Cost accent ignored a body-level theme token: ' + themedAccent)
   const proportions = await panel.locator('.slp-cost-bar').evaluateAll(bars => bars.map(bar => [...bar.children].reduce((sum, child) => sum + parseFloat(child.style.width), 0)))
   if (proportions.some(total => total !== 0 && Math.abs(total - 100) > 0.01)) throw new Error('Cost bar proportions do not sum to 100%')
   // The day's total is a separate, Host-side read: it must name its session
@@ -328,6 +359,34 @@ async function verifyRestart(page, folder) {
   await button.click()
   const dialog = page.locator('dialog.slp-rs-dialog').first()
   await dialog.waitFor()
+  // A dark or custom theme flips brand fills to a light colour and their text to
+  // the Host foreground token. Literal white would vanish on that surface.
+  const theme = await page.evaluate(() => {
+    const body = document.body
+    const tokens = {
+      '--dsw-alias-brand-primary': 'rgb(249, 250, 251)',
+      '--dsw-alias-label-primary-foreground': 'rgb(15, 17, 21)',
+      '--dsw-alias-label-on-color': 'rgb(1, 2, 3)',
+      '--dsw-alias-bg-layer-2': 'rgb(33, 33, 35)',
+      '--dsw-alias-label-primary': 'rgb(249, 250, 251)',
+    }
+    const previous = {}
+    for (const [name, value] of Object.entries(tokens)) {
+      previous[name] = body.style.getPropertyValue(name)
+      body.style.setProperty(name, value)
+    }
+    const update = document.querySelector('dialog.slp-rs-dialog button[data-variant="update"]')
+    return {
+      updateColor: getComputedStyle(update).color,
+      updateBackground: getComputedStyle(update).backgroundColor,
+      dialog: getComputedStyle(document.querySelector('dialog.slp-rs-dialog')).backgroundColor,
+      previous,
+    }
+  })
+  if (theme.updateColor !== 'rgb(15, 17, 21)' || theme.updateBackground !== 'rgb(249, 250, 251)') {
+    throw new Error('Update button does not follow theme foreground tokens: ' + JSON.stringify(theme))
+  }
+  if (theme.dialog !== 'rgb(33, 33, 35)') throw new Error('Restart dialog did not follow the theme surface: ' + theme.dialog)
   await dialog.locator('button[data-variant="update"]').click()
   const progress = page.locator('.slp-rs-progress')
   await progress.waitFor()
@@ -347,7 +406,18 @@ async function verifyRestart(page, folder) {
     await page.evaluate(phase => { window.slpRestart.job.phase = phase }, phase)
     await page.clock.runFor(300)
     await progress.locator(`.slp-rs-step[data-step="${step}"][data-state="active"]`).waitFor()
+    if (phase === 'installing') {
+      const mark = await progress.locator('.slp-rs-step[data-step="stop"] .slp-rs-step-dot').evaluate(node => getComputedStyle(node, '::after').borderRightColor)
+      if (mark !== 'rgb(1, 2, 3)') throw new Error('Done check mark does not follow the theme on-color token: ' + mark)
+    }
   }
+  await page.evaluate(previous => {
+    const body = document.body
+    for (const [name, value] of Object.entries(previous)) {
+      if (value) body.style.setProperty(name, value)
+      else body.style.removeProperty(name)
+    }
+  }, theme.previous)
   await page.clock.runFor(1100)
   const elapsed = await progress.locator('.slp-rs-elapsed').textContent()
   if (!/(elapsed|\u5df2\u7528\u65f6)/.test(elapsed)) throw new Error('Update progress has no elapsed line: ' + elapsed)
@@ -685,6 +755,46 @@ async function verifyResponsive(page, folder) {
   await page.keyboard.press('Escape')
   await page.setViewportSize({ width: 481, height: 844 })
   await dock.waitFor(); await assertResources(1, 1)
+  // Host themes write their tokens on <body>. The row text, header chip, footer
+  // toggle and settings switch must all follow a custom theme there.
+  await page.locator('#fixture-dock .slp-tps').waitFor()
+  const themed = await page.evaluate(() => {
+    const body = document.body
+    const freeze = document.createElement('style')
+    freeze.textContent = '*{transition:none!important}'
+    document.head.append(freeze)
+    const names = ['--dsw-alias-label-tertiary', '--dsw-alias-bg-layer-1', '--dsw-alias-bg-layer-2',
+      '--dsw-alias-state-success-primary', '--dsw-alias-state-warn-label']
+    const previous = {}
+    for (const name of names) previous[name] = body.style.getPropertyValue(name)
+    const quotaNode = document.querySelector('#fixture-header .slp-quota-trigger')
+    const switchNode = document.querySelector('.slp-switch-track')
+    const before = {
+      quota: getComputedStyle(quotaNode).backgroundColor,
+      switchTrack: getComputedStyle(switchNode).backgroundColor,
+    }
+    body.style.setProperty('--dsw-alias-label-tertiary', 'rgb(11, 22, 33)')
+    body.style.setProperty('--dsw-alias-bg-layer-1', 'rgb(44, 55, 66)')
+    body.style.setProperty('--dsw-alias-bg-layer-2', 'rgb(44, 55, 66)')
+    body.style.setProperty('--dsw-alias-state-success-primary', 'rgb(77, 88, 99)')
+    body.style.setProperty('--dsw-alias-state-warn-label', 'rgb(77, 88, 99)')
+    const after = {
+      row: getComputedStyle(document.querySelector('#fixture-dock .slp-tps')).color,
+      peak: getComputedStyle(document.querySelector('#fixture-footer .slp-peak-dot-btn')).color,
+      quota: getComputedStyle(quotaNode).backgroundColor,
+      switchTrack: getComputedStyle(switchNode).backgroundColor,
+    }
+    for (const name of names) {
+      if (previous[name]) body.style.setProperty(name, previous[name])
+      else body.style.removeProperty(name)
+    }
+    freeze.remove()
+    return { before, after }
+  })
+  if (themed.after.row !== 'rgb(11, 22, 33)') throw new Error('Bottom-row text ignored a body theme token: ' + themed.after.row)
+  if (themed.after.peak !== 'rgb(77, 88, 99)') throw new Error('Sidebar toggle ignored a body theme token: ' + themed.after.peak)
+  if (themed.after.quota === themed.before.quota) throw new Error('Header chip ignored a body theme token')
+  if (themed.after.switchTrack === themed.before.switchTrack) throw new Error('Settings switch ignored a body theme token')
   await page.setViewportSize({ width: 480, height: 844 })
   await dock.waitFor({ state: 'detached' }); await assertResources(0, 1)
   await page.setViewportSize({ width: 320, height: 844 })

@@ -171,6 +171,25 @@ The UI fixture used to set both tokens to the same white, which hid the differen
 now carries the real values and `verify-ui --panel cost` asserts the peek is painted with
 the menu surface and has a backdrop.
 
+## Theme tokens
+
+Every colour comes from the Host's `--dsw-alias-*` tokens, `color-mix` over them,
+`currentColor`, or the menu surface variables above. Nothing paints a literal light/dark
+surface or foreground, so the built-in dark theme and custom DSH themes that override the
+Host tokens on `body` repaint the row, header chips, sidebar toggles, settings switches
+and detail panels together.
+
+- Brand fills take their text from `--dsw-alias-label-primary-foreground` (it flips to
+  dark in the dark theme); status fills use `--dsw-alias-label-on-color`. A literal `#fff`
+  made the restart dialog's update button invisible when `brand-primary` is near-white.
+- Resolve `--dsw-alias-brand-primary` directly where it is used. A `:root` alias such as
+  `--slp-accent: var(--dsw-alias-brand-primary)` resolves before the Host's `body` tokens
+  are visible and freezes the light fallback, so cost tints and the settings update button
+  ignored custom themes.
+- Popovers and the reset drawer follow `--dsw-specific-menu`, matching the Host's own
+  menus. The restart dialog and toast mount on `body` outside `.slp-root`, so they use
+  `--dsw-alias-bg-layer-2` and the Host's elevation/mask tokens.
+
 
 ## Tests
 

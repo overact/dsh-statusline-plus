@@ -36,6 +36,10 @@ projections. It keeps counters per attempt.
 - With no reading, the chip stays out of the row. Between requests it shows the previous
   value, muted and labeled as held.
 - `showTps` off makes the route answer 204 and resets the tracker.
+- **Hover title.** The chip's `title` is one short line: the phase (or
+  `上次读数，非当前速率` while held), `本次平均` for settled values, and the measurement
+  method (`字符估算` or `按实际 output usage 结算`). The long method explanation lives
+  here, not in the tooltip.
 
 ## Pitfalls
 

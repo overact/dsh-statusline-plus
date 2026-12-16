@@ -255,6 +255,11 @@ restart already in flight be observed), and makes `POST restart` answer 409. A r
 offered only with `hmr`; a full restart only inside a systemd user unit. The update also
 needs the conditions under [DSH update](#dsh-update).
 
+The dialog and toast paint with Host tokens (`--dsw-alias-bg-layer-2`, elevation, mask).
+Brand-coloured actions take `--dsw-alias-label-primary-foreground`; state-coloured
+actions and step marks take `--dsw-alias-label-on-color`, so dark and custom themes keep
+their labels legible.
+
 ## State and failure rules
 
 The run's state lives on `globalThis[Symbol.for('dsh-statusline-plus.restart')]`, not in
