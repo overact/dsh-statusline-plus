@@ -6,7 +6,7 @@ const { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } = re
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 
-const { runHostUpdate, validateSpec, officialProfilePlugins } = require('../lib/host-update-runner.js')
+const { runHostUpdate, runCommand, validateSpec, officialProfilePlugins } = require('../lib/host-update-runner.js')
 
 function tempDir() {
   return realpathSync(mkdtempSync(join(tmpdir(), 'slp-runner-')))
@@ -51,7 +51,7 @@ function scripted({ failInstall = false, failReconcile = false, failStop = false
   let rolledBack = false
   let reconcileCalls = 0
   const state = { health }
-  const run = async (command, args) => {
+  const run = async (command, args, options = {}) => {
     calls.push([command, ...args])
     if (command === 'systemctl') {
       if (args.includes('stop') && failStop) return { code: 1, output: 'Failed to stop dsh-web.service: timeout' }
@@ -81,7 +81,10 @@ function scripted({ failInstall = false, failReconcile = false, failStop = false
         if (onOfficialUpdate) onOfficialUpdate()
         return failOfficialUpdate ? { code: 1, output: 'pnpm ERR! official update' } : { code: 0, output: '' }
       }
-      if (verb === 'list') return { code: 0, output: officialWarnings }
+      if (verb === 'list') {
+        const limit = typeof options.maxOutput === 'number' && options.maxOutput > 0 ? options.maxOutput : 4096
+        return { code: 0, output: officialWarnings.slice(-limit) }
+      }
       reconcileCalls += 1
       return failReconcile && reconcileCalls === 1 ? { code: 1, output: 'pnpm ERR! reconcile' } : { code: 0, output: '' }
     }
@@ -266,6 +269,33 @@ test('official plugin compatibility warnings are recorded without blocking the H
   assert.equal(job.phase, 'healthy')
 })
 
+test('a compatibility warning early in a long plugin list is still recorded', async () => {
+  const root = tempDir()
+  profileFiles(root, {
+    '@deepseek-ai/dsh-subagent-claude-code': '0.3.0-rc.1',
+    'dsh-third-party': '^1.0.0',
+  })
+  const official = 'dsh: warning: Plugin @deepseek-ai/dsh-subagent-claude-code@0.3.0-rc.1 is incompatible with dsh 0.3.0-rc.3: requirements {"@deepseek-ai/dsh-llm":"0.3.0-rc.1"}\n'
+  const later = Array.from({ length: 80 }, (_, index) =>
+    `Plugin dsh-third-party-${index}@0.1.0 is incompatible with dsh 0.3.0-rc.3: requirements {}\n`).join('')
+  const fake = scripted({ officialWarnings: official + later })
+  const result = await runHostUpdate(specFor(root), fake)
+  assert.equal(result.ok, true)
+  const job = JSON.parse(readFileSync(join(root, 'job.json'), 'utf8'))
+  assert.deepEqual(job.officialPluginsIncompatible, ['@deepseek-ai/dsh-subagent-claude-code'])
+})
+
+test('runCommand keeps a larger tail when asked for one', async () => {
+  const script = 'process.stdout.write("A".repeat(5000) + "TAIL")'
+  const capped = await runCommand(process.execPath, ['-e', script], { maxOutput: 8192 })
+  assert.equal(capped.code, 0)
+  assert.ok(capped.output.length > 4096)
+  assert.ok(capped.output.endsWith('TAIL'))
+  const normal = await runCommand(process.execPath, ['-e', script], {})
+  assert.equal(normal.code, 0)
+  assert.equal(normal.output.length, 4096)
+})
+
 test('a linked official package is not passed to pnpm update', async () => {
   const root = tempDir()
   profileFiles(root, {
@@ -285,12 +315,12 @@ test('a missing pnpm during the official update is recorded without blocking the
   profileFiles(root, { '@deepseek-ai/dsh-subagent-claude-code': '^0.2.2-rc.1' })
   const fake = scripted()
   const original = fake.run
-  fake.run = async (command, args) => {
+  fake.run = async (command, args, options) => {
     if (command === 'node' && args.includes('update')) {
       fake.updates.push(args.slice(args.indexOf('--profile') + 3))
       return { code: 127, output: 'dsh: pnpm was not found' }
     }
-    return original(command, args)
+    return original(command, args, options)
   }
   const result = await runHostUpdate(specFor(root), fake)
   assert.equal(result.ok, true)

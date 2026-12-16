@@ -170,7 +170,12 @@ The update itself:
    `officialPluginsFailed` or `officialPluginsSkipped`, and continues: a profile plugin
    must not roll back a healthy DSH update. Afterward it runs `plugin list` once more and
    records official packages that are still incompatible as `officialPluginsIncompatible`;
-   that is a visible warning, not a start gate;
+   that is a visible warning, not a start gate. The check gives `plugin list` its own
+   256 KB output budget instead of the 4 KB log tail: official plugins usually come before
+   third-party ones in `package.json`, and a profile with several incompatible plugins would
+   otherwise push their warnings out of the captured tail. An exact pin such as
+   `0.3.0-rc.1` stays at that version (the updater does not rewrite declared ranges) and is
+   reported here when it does not accept the new Host;
 7. it runs `reset-failed` and `start`, then treats the unit as healthy after
    `ActiveState=active`, `SubState=running` and a stable `MainPID` for ten seconds;
 8. any failure after the install stops the unit, restores the profile snapshot, reinstalls
