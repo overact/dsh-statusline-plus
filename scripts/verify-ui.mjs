@@ -393,6 +393,15 @@ async function verifyRestart(page, folder) {
   await page.clock.runFor(350)
   const busyAnim = await button.locator('.slp-rs-power').evaluate(node => getComputedStyle(node).animationName)
   if (busyAnim !== 'slp-rs-busy') throw new Error('Busy restart button should pulse, not rotate: ' + busyAnim)
+  const pulse = await page.evaluate(() => {
+    for (const sheet of document.styleSheets) {
+      let rules
+      try { rules = sheet.cssRules } catch (error) { continue }
+      for (const rule of rules) if (rule.type === CSSRule.KEYFRAMES_RULE && rule.name === 'slp-rs-busy') return rule.cssText
+    }
+    return ''
+  })
+  if (!/opacity:\s*0?\.25/.test(pulse) || !/scale\(\s*0?\.82\s*\)/.test(pulse)) throw new Error('Busy restart pulse is too weak: ' + pulse)
   await progress.locator('.slp-rs-step[data-step="stop"][data-state="active"]').waitFor()
   const spin = await progress.locator('.slp-rs-step[data-step="stop"] .slp-rs-step-dot').evaluate(node => getComputedStyle(node).animationName)
   if (spin !== 'slp-rs-spin') throw new Error('Active update step is not animated: ' + spin)
@@ -402,6 +411,27 @@ async function verifyRestart(page, folder) {
   await page.clock.runFor(300)
   if (await progress.getAttribute('data-state') !== 'running') throw new Error('A transient 401 during the bounce failed the update panel')
   await progress.locator('.slp-rs-step[data-step="stop"][data-state="active"]').waitFor()
+  // The Host stops answering while npm installs: the stop is done and the
+  // install stays active with the offline explanation.
+  await page.evaluate(() => { window.slpRestart.offline = true })
+  await page.clock.runFor(300)
+  await progress.locator('.slp-rs-step[data-step="stop"][data-state="done"]').waitFor()
+  await progress.locator('.slp-rs-step[data-step="install"][data-state="active"]').waitFor()
+  const offlineText = await progress.locator('.slp-rs-progress-detail').textContent()
+  if (!/(service is stopped|\u670d\u52a1\u5df2\u505c\u6b62)/.test(offlineText)) throw new Error('Offline update progress does not explain the stopped service: ' + offlineText)
+  // The new Host answers while the runner is still verifying: the last step
+  // stays active instead of jumping to done.
+  await page.evaluate(() => {
+    const state = window.slpRestart
+    state.offline = false
+    state.pid = 2
+    state.ready = true
+    state.hostVersion = '0.2.2'
+    state.job = { ...state.job, phase: 'verifying' }
+  })
+  await page.clock.runFor(300)
+  await progress.locator('.slp-rs-step[data-step="start"][data-state="active"]').waitFor()
+  if (await progress.getAttribute('data-state') !== 'running') throw new Error('Verifying the new Host finished the update early')
   for (const [phase, step] of [['installing', 'install'], ['reconciling', 'reconcile'], ['starting', 'start']]) {
     await page.evaluate(phase => { window.slpRestart.job.phase = phase }, phase)
     await page.clock.runFor(300)
@@ -446,7 +476,7 @@ async function verifyRestart(page, folder) {
   if (await fresh.locator('.slp-rs-update').count()) throw new Error('The dialog still names a stale update target')
   await page.waitForFunction(() => document.querySelector('#fixture-footer .slp-rs-btn')?.getAttribute('data-update') === null)
   await fresh.locator('.slp-rs-actions button').first().click()
-  return { panel: 'restart', lifecycle: 'green arrow badge, animated stop/install/reconcile/start steps, elapsed line, rollback actions, stale offer re-checked passed', screenshot: relative(root, screenshot) }
+  return { panel: 'restart', lifecycle: 'green arrow badge, animated stop/install/reconcile/start steps, offline install state, verifying recovery, elapsed line, rollback actions, stale offer re-checked passed', screenshot: relative(root, screenshot) }
 }
 
 // The sentence and scope's own line boxes, not the paragraph (which spans the

@@ -85,7 +85,7 @@ function harness({ hidden = false, wallTime = Date.now(), panelLayout = null } =
       disconnect() { this.nodes.clear() }
     }
   }
-  const source = fs.readFileSync(require.resolve('../lib/client'), 'utf8').replace('return module.exports', 'return { magpieSubscriptionHint, ContextProjection, ContextRow, componentOrder, layoutOrder, isExtensionId, dockExtensionsOf, componentEnabled, reorderComponent, layoutPreset, matchingPreset, dockComponents, LayoutEditor, LayoutPreview, ToolActivityRow, toolElapsed, quotaRefreshOnStep, TpsRow, useLiveTps, useQuotaResource, formatPathSegs, fmtResetHours, minutesLabel, primarySubscriptionKind, looksLikeSubscription, providerMatchesModel, modelQuotaSource, modelQuotaMeter, meterPaint, modelQuotaTitle, modelQuotaFailurePaint, modelQuotaFailTitle, modelQuotaStaleSuffix, dockCellBudget, dockMinColumns, dockDetail, largestRemainderPct, applyModelRail, planColor, planKeyOf, fmtMoney, QuotaLine, parseSeconds, PeakPanel, PeakFooterDot, RestartFooterButton, restartStep, restartPollDelay, restartProgressSteps, restartCapsOf, restartProgressActions, quotaStepRefreshDue, useModelQuota, deepseekPeakStatus, HeaderChip, SettingsPage, DeepseekPeakChip, ActivityRow, childActivityRows, childElapsed, CostRow, estimateCost, quotaFreshness, pickFoldLevel, QuotaSource, QUOTA_SOURCES, QuotaChip, QuotaUnavailable, quotaState, fmtRetryIn, contextUsage, ContextPanel, formatTokens, noteFault, noteWire, isOwnEntry, healthState, HealthBanner, WIRE_EXPECTED, quotaAdvice, STR, resetSentence, resetSentenceParts, resetKindOfName, quotaRequest, publishConfig, apiSetConfig, setScope: function (scope) { settingsScope = scope } }')
+  const source = fs.readFileSync(require.resolve('../lib/client'), 'utf8').replace('return module.exports', 'return { magpieSubscriptionHint, ContextProjection, ContextRow, componentOrder, layoutOrder, isExtensionId, dockExtensionsOf, componentEnabled, reorderComponent, layoutPreset, matchingPreset, dockComponents, LayoutEditor, LayoutPreview, ToolActivityRow, toolElapsed, quotaRefreshOnStep, TpsRow, useLiveTps, useQuotaResource, formatPathSegs, fmtResetHours, minutesLabel, primarySubscriptionKind, looksLikeSubscription, providerMatchesModel, modelQuotaSource, modelQuotaMeter, meterPaint, modelQuotaTitle, modelQuotaFailurePaint, modelQuotaFailTitle, modelQuotaStaleSuffix, dockCellBudget, dockMinColumns, dockDetail, largestRemainderPct, applyModelRail, planColor, planKeyOf, fmtMoney, QuotaLine, parseSeconds, PeakPanel, PeakFooterDot, RestartFooterButton, restartStep, restartPollDelay, restartProgressSteps, restartCapsOf, restartProgressActions, quotaStepRefreshDue, useModelQuota, deepseekPeakStatus, HeaderChip, SettingsPage, DeepseekPeakChip, ActivityRow, childActivityRows, childElapsed, CostRow, estimateCost, quotaFreshness, pickFoldLevel, QuotaSource, QUOTA_SOURCES, QuotaChip, QuotaUnavailable, quotaState, fmtRetryIn, contextUsage, ContextPanel, formatTokens, noteFault, noteWire, isOwnEntry, healthState, HealthBanner, WIRE_EXPECTED, quotaAdvice, STR, resetSentence, resetSentenceParts, resetKindOfName, modelCatalogReader, resetKindsFromCatalog, quotaRequest, publishConfig, apiSetConfig, setScope: function (scope) { settingsScope = scope } }')
   vm.runInNewContext(source, context)
   exported.setScope(scope)
   return {
@@ -2690,6 +2690,10 @@ test('update probes follow the job across the bounce and verify the new version'
   assert.deepEqual(h.restartStep(probe(200, { pid: 7, job: job('starting') }), 7, '0.2.2', 'j'), { step: 'starting', job: job('starting') })
   assert.deepEqual(h.restartStep(probe(200, { pid: 7, job: job('failed', { error: 'unhealthy' }) }), 7, '0.2.2', 'j'),
     { step: 'failed', reason: 'unhealthy', job: job('failed', { error: 'unhealthy' }) })
+  assert.deepEqual(h.restartStep(probe(503, { pid: 8, ready: false, job: job('verifying') }), 7, '0.2.2', 'j'),
+    { step: 'starting', job: job('verifying') }, 'the new process shows the runner phase while it boots')
+  assert.deepEqual(h.restartStep(probe(200, { pid: 8, ready: true, hostVersion: '0.2.2', job: job('verifying') }), 7, '0.2.2', 'j'),
+    { step: 'starting', job: job('verifying') }, 'a ready new process waits for the healthy job')
   const done = h.restartStep(probe(200, { pid: 8, ready: true, hostVersion: '0.2.2', job: job('healthy') }), 7, '0.2.2', 'j')
   assert.equal(done.step, 'done')
   assert.equal(done.job.phase, 'healthy')
@@ -2737,6 +2741,9 @@ test('update progress marks the active, done, skipped and failed steps', () => {
   assert.deepEqual(states({ phase: 'rolled-back', error: 'profile-reconcile-failed', reconcileSkipped: 'pnpm-not-found' }, 'rolled-back'),
     ['done', 'done', 'skipped', 'pending'])
   assert.equal(h.restartProgressSteps({ phase: 'installing' }, 'updating').active, 'install')
+  assert.deepEqual(Array.from(h.restartProgressSteps({ phase: 'stopping' }, 'updating', true).steps, item => item.state),
+    ['done', 'active', 'pending', 'pending'], 'offline shows the stop done and the install active')
+  assert.equal(h.restartProgressSteps({ phase: 'stopping' }, 'updating', true).active, 'install')
 })
 
 test('reset alerts auto mode stays selected, shows only Grok, and switches back to on', async () => {
@@ -2754,6 +2761,28 @@ test('reset alerts auto mode stays selected, shows only Grok, and switches back 
   h.advance(700); await flush()
   assert.deepEqual(JSON.parse(JSON.stringify(h.mutations[0])), [{ op: 'set', path: ['resetAlerts'], value: 'on' }])
   h.unmount()
+})
+
+test('reset alerts auto mode reads the current DSH model catalog API and the legacy one', async () => {
+  const h = harness()
+  const catalog = { groups: [{ id: 'magpie', models: [{ id: 'codex/gpt-6.3-astra' }, { id: 'claude/opus' }, { id: 'deepseek-v4' }] }] }
+  const remote = {
+    get: name => name === 'remote' ? { models: { catalog: async () => ({ ok: true, value: catalog }) } } : null,
+  }
+  const directModels = {
+    get: name => name === 'remote.models' ? { catalog: async () => ({ ok: true, value: catalog }) } : null,
+  }
+  const legacy = {
+    get: name => name === 'remote' ? { session: { modelCatalog: async () => ({ ok: true, value: catalog }) } } : null,
+  }
+  assert.equal(h.modelCatalogReader({ get: () => null }), null, 'no catalog API means no auto request')
+  for (const source of [remote, directModels, legacy]) {
+    const read = h.modelCatalogReader(source)
+    assert.equal(typeof read, 'function')
+    const result = await read()
+    assert.deepEqual(JSON.parse(JSON.stringify(h.resetKindsFromCatalog(result))), ['codex', 'claude'])
+  }
+  assert.equal(h.resetKindsFromCatalog({ ok: false, error: 'network' }), null, 'a failed catalog keeps the previous answer')
 })
 
 test('a rejected settings save does not poison later valid edits', async () => {

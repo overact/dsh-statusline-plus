@@ -112,13 +112,15 @@ notice in sequence was dropped: two notices took twice the time to read.
 
 | `resetAlerts` | Asks for |
 | --- | --- |
-| `auto` | Codex, Antigravity and Claude when they have a model in the Host's model catalog (`remote.session.modelCatalog()`, the list the picker shows) or the header has resolved one on this page; plus Grok when ticked. A user with none makes no request to AIHOT |
+| `auto` | Codex, Antigravity and Claude when they have a model in the Host's model catalog (the list the picker shows, read through `remote.models.catalog()` on DSH 0.3+ or `remote.session.modelCatalog()` on older Hosts) or the header has resolved one on this page; plus Grok when ticked. A user with none makes no request to AIHOT |
 | `on` (default) | `resetAlertKinds` (default: Codex/Antigravity/Claude; Grok stays opt-in) |
 | `off` | Nothing; the route answers `disabled` |
 
 Kinds come from `primarySubscriptionKind`, the same mapping as the quota chip. On a Host
 without the catalog API, auto falls back to the models the header has seen. A subscription
 seen there for the first time is asked about at once (`resetPollNow`), not at the next poll.
+If neither catalog API is present (for example after a Host moved it), auto has no
+subscriptions and makes no AIHOT request; On mode is independent of the catalog.
 Magpie's local agy CLI is the same Antigravity subscription under the `agy-cli/` model
 namespace (and the `agy-cli` quota provider); both are recognized, so On mode and auto
 cannot disagree with the chip about it.

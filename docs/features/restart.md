@@ -84,9 +84,10 @@ The footer button is a direct `<button>` with a direct `<svg>` power icon. A gen
 footer-action normaliser such as `dsh-ui-tweaks` forces that button's colour to the grey
 label token, so the update marker cannot use `currentColor`. It is a child
 `.slp-rs-update-badge` with its own success colour and a small up arrow; the grey power
-icon stays untouched. While a flow runs the power icon breathes with a small opacity/scale
-pulse; it never rotates (only the progress-step spinner rotates). The badge, ring and busy
-pulse stop animating under `prefers-reduced-motion`.
+icon stays untouched. While a flow runs the power icon breathes with a strong
+opacity/scale pulse (opacity .25 and scale .82 at the trough, 1.05 s per cycle); it never
+rotates (only the progress-step spinner rotates). The badge, ring and busy pulse stop
+animating under `prefers-reduced-motion`.
 
 Choosing Update DSH replaces the confirmation dialog with a modal progress panel, whose
 first active step is already the stop (the request is accepted before the service goes
@@ -100,14 +101,17 @@ down):
 The active step spins, completed steps get a check, and an indeterminate bar moves while
 npm works. npm exposes no trustworthy percentage, so the page never invents one.
 `已用时 N 秒` and the log path carry the real state. The panel stays open while the Host
-is down: an unreachable probe keeps the last known step active instead of jumping ahead,
-and the page reconnects on the same origin to read the runner's job. While the Host is
-unreachable during an update, the detail line says the service is stopped and the install
-continues in the background. Probes time out after 8 seconds so a dead keep-alive
-connection cannot freeze the loop. A 401/403 from the Host is also transient while its
-connection auth disposes on stop or is still starting; only a sustained refusal (60 s)
-ends the flow as `refused`. It reloads 500 ms after the new process reports the requested
-version (or the running job's version, for a tab that joined another run). Failure, `rolled-back`,
+is down: the stop has completed by the time the service is unreachable, so the panel marks
+`Stop the service` done and shows `Download and install` as the active indeterminate step
+while the detail line says the service is stopped and the install continues in the
+background. The page reconnects on the same origin to read the runner's job; once the new
+Host answers, the runner's `starting` and `verifying` phases are shown as the last step
+active, and `done` waits until the job is `healthy` and the new process is ready with the
+requested version. Probes time out after 8 seconds so a dead keep-alive connection cannot
+freeze the loop. A 401/403 from the Host is also transient while its connection auth
+disposes on stop or is still starting; only a sustained refusal (60 s) ends the flow as
+`refused`. It reloads 500 ms after the new process reports the requested version (or the
+running job's version, for a tab that joined another run). Failure, `rolled-back`,
 `stale-version` and `unknown` states keep the panel with recovery actions: Retry where the
 Host is back, Copy log command when a log path is known, Reload now for an unknown result,
 and Dismiss. The update deadline is 15 minutes.
@@ -236,10 +240,14 @@ so an old job file on disk cannot hijack a subsequent Reload or Full restart pro
   `stopping`, `installing`, `reconciling`, `starting`, `verifying`, `healthy`). Before
   the helper's first job write, the Host's `updating` is shown as the stop step;
 - connection refused: the bounce;
-- a new pid: done only with HTTP 200 and `ready` (which waits for `loader.await()`, so the
-  session list is loaded); a 503 or a missing route is still booting;
-- an update adds `done` only with the expected `hostVersion`; otherwise `stale-version`,
-  `rolled-back` or `failed`.
+- a new pid: during an update, a non-terminal job phase (`starting`, `verifying`, etc.)
+  is shown before `done`; a 503 or a missing route is still booting; done requires HTTP
+  200, `ready` (which waits for `loader.await()`, so the session list is loaded) and,
+  for an update, a `healthy` job and the expected `hostVersion`; otherwise
+  `stale-version`, `rolled-back` or `failed`.
+- while the Host is unreachable during an update, the progress map marks the stop done
+  and keeps the install step active; the job file is not readable until the new Host
+  starts, so the install and reconcile phases cannot be shown live.
 
 `runRestart` reads the pid, posts, then probes every 250 ms for 15 s and every second after
 that. The update deadline is 15 minutes, long enough for stop, npm, profile reconcile,
