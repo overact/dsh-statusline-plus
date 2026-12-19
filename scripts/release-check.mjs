@@ -73,6 +73,38 @@ export function validateNpmTags(version, distTags) {
     : { ok: false, detail: 'latest=' + (tags.latest || 'none') }
 }
 
+/** A clearer detail when npm is still processing a release that otherwise exists. */
+export function npmFailureDetail(detail, { releaseOk = false, waitedMs = null } = {}) {
+  if (!detail || detail === 'prerelease on latest') return detail
+  if (waitedMs !== null) return detail + ' (still not visible after ' + Math.round(waitedMs / 1000) + 's; rerun later)'
+  if (releaseOk) return detail + ' (npm may still be processing; wait a few minutes and rerun, or use --wait)'
+  return detail
+}
+
+/**
+ * Poll the npm publication check until it passes or the timeout expires.
+ * npm publish can return success while the registry still serves the previous
+ * dist-tags for a few minutes, so a check right after the release workflow can
+ * report a false failure.
+ * @param {() => {ok: boolean, detail: string}} read
+ * @param {{timeoutMs?: number, intervalMs?: number, sleep?: (ms: number) => Promise<void>, log?: (message: string) => void}} [options]
+ * @returns {Promise<{ok: boolean, detail: string, waitedMs: number}>}
+ */
+export async function waitForNpmPublication(read, { timeoutMs = 300000, intervalMs = 15000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), log = () => {} } = {}) {
+  let state = read()
+  if (state.ok || timeoutMs <= 0) return { ...state, waitedMs: 0 }
+  log('npm publication not visible yet; waiting up to ' + Math.ceil(timeoutMs / 1000) + 's')
+  let waitedMs = 0
+  while (waitedMs < timeoutMs) {
+    const delay = Math.min(intervalMs, timeoutMs - waitedMs)
+    await sleep(delay)
+    waitedMs += delay
+    state = read()
+    if (state.ok) break
+  }
+  return { ...state, waitedMs }
+}
+
 export function repoSlug(pkg, remote) {
   const fromPackage = pkg && pkg.repository && pkg.repository.url
   for (const candidate of [fromPackage, remote]) {
@@ -103,12 +135,19 @@ function readJson(file) {
   return JSON.parse(readFileSync(resolve(REPO_ROOT, file), 'utf8'))
 }
 
-function parseArgs(argv) {
-  const args = { offline: false, json: false, help: false, notes: false }
+export function parseArgs(argv) {
+  const args = { offline: false, json: false, help: false, notes: false, wait: 0 }
   for (const arg of argv) {
     if (arg === '--offline') args.offline = true
     else if (arg === '--notes') args.notes = true
     else if (arg === '--json') args.json = true
+    else if (arg === '--wait') args.wait = 300
+    else if (arg.startsWith('--wait=')) {
+      const raw = arg.slice('--wait='.length)
+      const seconds = Number(raw)
+      if (!raw.trim() || !Number.isFinite(seconds) || seconds < 0) throw new Error('--wait must be a non-negative number of seconds')
+      args.wait = seconds
+    }
     else if (arg === '--help' || arg === '-h') args.help = true
     else throw new Error('unknown argument: ' + arg)
   }
@@ -117,17 +156,19 @@ function parseArgs(argv) {
 
 function usage() {
   return [
-    'Usage: npm run release:check -- [--offline] [--json]',
+    'Usage: npm run release:check -- [--offline] [--json] [--wait[=SECONDS]]',
     '',
     'Checks the current package version against README, CHANGELOG, the git tag,',
     'the npm dist-tags, the GitHub Release assets and releases/latest.',
     '--offline  local checks only (skip npm and gh checks)',
     '--json     machine-readable result',
+    '--wait     wait up to 300s for npm to show the version when every other check passed',
+    '--wait=N   same, with a timeout of N seconds',
     '--notes    print this version\'s CHANGELOG notes instead of checking',
   ].join('\n')
 }
 
-function main(argv) {
+async function main(argv) {
   const args = parseArgs(argv)
   if (args.help) { console.log(usage()); return 0 }
   const checks = []
@@ -174,14 +215,21 @@ function main(argv) {
   const slug = repoSlug(pkg, remote.value)
   add('GitHub repository', !!slug, slug || 'cannot derive from package repository or origin')
 
+  let npmCheck = null
+  let readNpm = null
   if (args.offline) {
     add('npm publication', true, 'skipped: --offline', true)
   } else {
-    const view = tryRun('npm', ['view', pkg.name, 'dist-tags', '--json'])
-    let distTags = null
-    try { distTags = JSON.parse(view.value) } catch { /* reported below */ }
-    const npmState = validateNpmTags(version, distTags)
-    add('npm publication', view.ok && npmState.ok, view.ok ? npmState.detail : view.error)
+    readNpm = () => {
+      const view = tryRun('npm', ['view', pkg.name, 'dist-tags', '--json'])
+      let distTags = null
+      try { distTags = JSON.parse(view.value) } catch { /* reported below */ }
+      const npmState = validateNpmTags(version, distTags)
+      return { ok: view.ok && npmState.ok, detail: view.ok ? npmState.detail : view.error }
+    }
+    const state = readNpm()
+    add('npm publication', state.ok, state.detail)
+    npmCheck = checks[checks.length - 1]
   }
 
   if (args.offline) {
@@ -216,6 +264,24 @@ function main(argv) {
     }
   }
 
+  // npm can serve the old dist-tags for a few minutes after a successful
+  // publish. Wait only when every other check passed, so a real failure is
+  // reported at once.
+  const releaseOk = checks.some(check => check.name.startsWith('GitHub Release ') && check.ok)
+  if (npmCheck && !npmCheck.ok && releaseOk && npmCheck.detail !== 'prerelease on latest') {
+    const otherOk = checks.every(check => check === npmCheck || check.skipped || check.ok)
+    if (otherOk && args.wait > 0) {
+      const result = await waitForNpmPublication(readNpm, {
+        timeoutMs: args.wait * 1000,
+        log: args.json ? () => {} : message => console.error(message),
+      })
+      npmCheck.ok = result.ok
+      npmCheck.detail = result.ok ? result.detail : npmFailureDetail(result.detail, { releaseOk: true, waitedMs: result.waitedMs })
+    } else if (otherOk) {
+      npmCheck.detail = npmFailureDetail(npmCheck.detail, { releaseOk: true })
+    }
+  }
+
   return finish({ version, checks, json: args.json })
 }
 
@@ -238,7 +304,7 @@ function finish({ version, checks, json }) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  try { process.exitCode = main(process.argv.slice(2)) } catch (error) {
+  try { process.exitCode = await main(process.argv.slice(2)) } catch (error) {
     console.error(error && error.message ? error.message : String(error))
     process.exitCode = 2
   }

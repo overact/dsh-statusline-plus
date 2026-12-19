@@ -30,7 +30,9 @@ failed in the browser checks, and the version could only be skipped or the tag f
       release. Its notes are the version's CHANGELOG section. Edit them with `gh release edit`
       if the release deserves a better summary.
 7. Run `npm run release:check` to confirm package, README badge, CHANGELOG, tag, npm dist-tag,
-   Release assets and `releases/latest` all agree.
+   Release assets and `releases/latest` all agree. npm can serve the previous dist-tags for
+   a few minutes after the publish step succeeds; if only `npm publication` fails, rerun
+   with `npm run release:check -- --wait` (polls for up to 5 minutes) or wait and rerun.
 
 ### A local UI smoke failure is not noise
 
@@ -107,4 +109,4 @@ On the same publishing access page, select **Require two-factor authentication a
 
 ## Checks
 
-`npm run release:check` verifies the current package version against the README badge, changelog, git tag, npm dist-tags, GitHub Release assets and `releases/latest`. Use `--offline` to skip the npm and GitHub checks.
+`npm run release:check` verifies the current package version against the README badge, changelog, git tag, npm dist-tags, GitHub Release assets and `releases/latest`. Use `--offline` to skip the npm and GitHub checks. If the release workflow just finished and only npm publication is missing, `--wait` (or `--wait=SECONDS`) retries the npm dist-tag read for up to 5 minutes; the failure detail says when npm is still processing. Other failures are reported immediately.

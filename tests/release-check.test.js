@@ -70,3 +70,48 @@ test('repository slug accepts package and remote URL shapes', async () => {
   assert.equal(repoSlug({ repository: { url: 'https://github.com/a/b' } }), 'a/b')
   assert.equal(repoSlug({}, 'https://example.com/a/b.git'), null)
 })
+
+test('release:check parses the npm wait option', async () => {
+  const { parseArgs } = await load()
+  assert.equal(parseArgs([]).wait, 0)
+  assert.equal(parseArgs(['--wait']).wait, 300)
+  assert.equal(parseArgs(['--wait=90']).wait, 90)
+  assert.equal(parseArgs(['--wait=0']).wait, 0)
+  assert.throws(() => parseArgs(['--wait=abc']), /non-negative/)
+  assert.throws(() => parseArgs(['--wait=-5']), /non-negative/)
+  assert.throws(() => parseArgs(['--wait=']), /non-negative/)
+})
+
+test('release:check explains npm processing delays instead of a bare failure', async () => {
+  const { npmFailureDetail } = await load()
+  assert.equal(npmFailureDetail('prerelease on latest', { releaseOk: true }), 'prerelease on latest')
+  assert.equal(npmFailureDetail('version not published', { releaseOk: false }), 'version not published')
+  assert.match(npmFailureDetail('version not published', { releaseOk: true }), /may still be processing.*--wait/)
+  assert.match(npmFailureDetail('version not published', { releaseOk: true, waitedMs: 300000 }), /still not visible after 300s/)
+})
+
+test('release:check can wait for npm processing to finish', async () => {
+  const { waitForNpmPublication } = await load()
+  const sleeps = [], logs = []
+  let reads = 0
+  const ok = await waitForNpmPublication(() => {
+    reads += 1
+    return reads >= 3 ? { ok: true, detail: 'latest=0.2.8' } : { ok: false, detail: 'version not published' }
+  }, { timeoutMs: 45000, intervalMs: 15000, sleep: async ms => { sleeps.push(ms) }, log: message => logs.push(message) })
+  assert.deepEqual(ok, { ok: true, detail: 'latest=0.2.8', waitedMs: 30000 })
+  assert.deepEqual(sleeps, [15000, 15000])
+  assert.equal(reads, 3)
+  assert.equal(logs.length, 1)
+
+  const immediate = await waitForNpmPublication(() => ({ ok: true, detail: 'latest=0.2.8' }), {
+    sleep: async () => { throw new Error('already visible must not sleep') },
+    log: () => { throw new Error('already visible must not log') },
+  })
+  assert.deepEqual(immediate, { ok: true, detail: 'latest=0.2.8', waitedMs: 0 })
+
+  const missed = await waitForNpmPublication(() => ({ ok: false, detail: 'version not published' }), {
+    timeoutMs: 20000, intervalMs: 15000, sleep: async () => {},
+  })
+  assert.equal(missed.ok, false)
+  assert.equal(missed.waitedMs, 20000)
+})
