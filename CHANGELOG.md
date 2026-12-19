@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.2.8
+
+**Compatibility and update flow.** Tested on DSH 0.3.0-rc.4; DSH self-updates now report their real phases across the Host bounce.
+
+- **DSH 0.3.0-rc.4 compatibility:** reset-alert auto mode reads the model catalog from `remote.models.catalog()` and keeps `remote.session.modelCatalog()` as a fallback for older Hosts. AIHOT reset notices for Codex/ChatGPT, Antigravity and Claude show again after the Host upgrade.
+- **Upgrade flow:** the DSH update panel no longer sits on "Stop the service" while the Host is down. The stop is marked done, the install stays active with the offline explanation, and the recovered Host shows the runner's `starting`/`verifying` phases. The panel finishes only after the job is healthy and the new version is verified.
+- **Restart button:** the power icon's breathing pulse during reload, restart and update flows is stronger and easier to notice.
+
 ## 0.2.7
 
 - The StatusLine settings form is now also shown directly on the Plugins page (Plugins → dsh-statusline-plus) and stays in sync with Settings.
