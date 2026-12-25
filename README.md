@@ -1,6 +1,6 @@
 # <img src="icon.svg" width="32" height="32" alt=""> dsh-statusline-plus
 
-[![Version](https://img.shields.io/badge/version-0.2.8-blue)](https://github.com/overact/dsh-statusline-plus/releases/latest)
+[![Version](https://img.shields.io/badge/version-0.2.9-blue)](https://github.com/overact/dsh-statusline-plus/releases/latest)
 [![npm](https://img.shields.io/npm/v/dsh-statusline-plus)](https://www.npmjs.com/package/dsh-statusline-plus)
 [![Verify](https://github.com/overact/dsh-statusline-plus/actions/workflows/verify.yml/badge.svg)](https://github.com/overact/dsh-statusline-plus/actions/workflows/verify.yml)
 
@@ -19,7 +19,7 @@ Screenshots show the real components with sample data inside a simplified DSH wi
 dsh plugin --profile web add dsh-statusline-plus
 ```
 
-Requires DSH **0.2.0-rc.2 or later**, with no upper bound, so a DSH upgrade never disables the plugin. Tested on **0.2.0-rc.2**, **0.2.1-rc.2**, **0.2.2-rc.3**, **0.2.2-rc.5** and **0.3.0-rc.1**, and on the Windows Desktop build (**0.2.1-rc.3**, **0.3.0-rc.1**); CI also runs the tests on the newest DSH release.
+Requires DSH **0.2.0-rc.2 or later**, with no upper bound, so a DSH upgrade never disables the plugin. Tested on **0.2.0-rc.2**, **0.2.1-rc.2**, **0.2.2-rc.3**, **0.2.2-rc.5**, **0.3.0-rc.1**, **0.3.0-rc.4** and **0.4.0-alpha.1**, and on the Windows Desktop build (**0.2.1-rc.3**, **0.3.0-rc.1**); CI also runs the tests on the newest DSH release.
 
 The same release is published as a GitHub Release tarball for pinned and offline installs:
 

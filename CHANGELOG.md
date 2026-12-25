@@ -1,5 +1,13 @@
 # Release notes
 
+## 0.2.9
+
+**Quota pace & Magpie freshness, DSH 0.3 / 0.4 compatibility, and Cost / Git / Settings upgrades.** Tested on DSH 0.3.0-rc.4 and 0.4.0-alpha.1 (`cordis@4.2.2-alpha.3`).
+
+- **Quota pace, time markers & Magpie freshness:** added theme-adaptive elapsed-time vertical markers (`1.5px` `--dsw-alias-label-secondary` with cutout halo) on header and detail window bars, burn-rate pace & projected exhaustion ETA, explicit window durations for Claude, Kimi and Z.ai, Magpie upstream `dataAsOf` capture age and sanitized `readWarning` hints (never exposing raw `readError`), and manual **Refresh** linkage to `magpie quota refresh <provider> --json` on loopback Magpie (single-flight, 14 s timeout, disabled `Refreshing…` feedback). Reset countdowns remain anchored to `fetchedAt`.
+- **DSH 0.3 / 0.4 compatibility & proxy support:** routed outbound quota requests through `@deepseek-ai/dsh-http-proxy` (with `EnvHttpProxyAgent` fallback on older Hosts and loopback bypass for Magpie), added SQLite session fallback for `session-model` and `today-spend` (with cold-record pre-filtering on activity timestamps), added non-local execution host & linked worktree indicators, added a `DSH 0.3+` complementary layout preset, added a zero-noise `MCP !N` alert badge (with 5 s focus throttling and abort-on-unmount), and guarded DSH self-updates on `engines.node` with dynamic `package.json#bin` resolution.
+- **Cost, Git & Settings UX:** added current-turn spend, direct subagent cost overlay, optional daily budgets, 7-day spend sparkbar (with `AbortController` cleanup), Git changed-files popover with manual refresh, custom provider JSON template export/import, background reset notifications, reset-arm countdown bar, and modular `src/client/*` builds.
+
 ## 0.2.8
 
 **Compatibility and update flow.** Tested on DSH 0.3.0-rc.4; DSH self-updates now report their real phases across the Host bounce.
