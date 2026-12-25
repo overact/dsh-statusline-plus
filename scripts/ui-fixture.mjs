@@ -51,8 +51,13 @@ export async function mountFixture(page, hostOptions) {
         window.slpTodayCalls++
         // Deliberately incomplete: the visible line must stay one line, so the two
         // caveats have to live in its tooltip.
+        const history = Array.from({ length: 7 }, (_, i) => ({
+          date: '2026-12-' + String(19 + i).padStart(2, '0'),
+          cnyUnits: (i + 1) * 20000000,
+          usdUnits: 0,
+        }))
         return { ok: true, json: async () => ({ ok: true, data: { supported: true, start: Date.now(), sessions: 5, counted: 3,
-          skipped: 1, unpriced: 1, cnyUnits: 123400000, usdUnits: 0, complete: false } }) }
+          skipped: 1, unpriced: 1, cnyUnits: 123400000, usdUnits: 0, complete: false, history } }) }
       }
       return { ok: false, json: async () => ({ ok: false, error: 'not-found' }) }
     }
@@ -67,7 +72,8 @@ export async function mountFixture(page, hostOptions) {
     const { React, ReactDOM, slpComponents: components } = window
     const style = document.createElement('style'); style.textContent = components.CSS; document.head.appendChild(style)
     const part = (amount, tokens) => ({ amountUsd: amount, tokensUsd: tokens })
-    const cost = { session: { ...part(10, 0), pricedMessages: 1, unpricedMessages: 0, sources: { official: 1 }, vendors: { openai: 1 }, reasons: {},
+    const cost = { current: { amountUsd: 2.5, pricedMessages: 1, unpricedMessages: 0 },
+      session: { ...part(10, 0), pricedMessages: 1, unpricedMessages: 0, sources: { official: 1 }, vendors: { openai: 1 }, reasons: {},
       breakdown: { input: part(2, 12000), cache: part(3, 1000700), output: part(5, 200) } },
       catalog: { version: 'fixture', generatedAt: 1790105504346 } }
     const catalog = [{ id: 'one', label: 'Worker 1', mode: 'continuable' }, { id: 'two', label: 'Worker 2', mode: 'one-shot' },
@@ -148,7 +154,7 @@ export async function mountResponsiveFixture(page, { dockData = false, deepseek 
       }
       // Today's cross-session total. The Host reads it from the logs; here it is a
       // fixed answer so the cost panel's line is asserted, not guessed.
-      if (url === '/statusline/api/today-spend') {
+      if (String(url).indexOf('/statusline/api/today-spend') === 0) {
         return { json: async () => ({ ok: true, data: { supported: true, start: Date.now() - 3600000, sessions: 3, counted: 3,
           skipped: 0, unpriced: 0, cnyUnits: 123400000, usdUnits: 0, complete: true } }) }
       }

@@ -10,4 +10,5 @@ const files = [
   ...readdirSync(join(root, 'scripts')).filter(name => name.endsWith('.mjs')).map(name => join('scripts', name)),
 ].sort()
 for (const file of files) execFileSync(process.execPath, ['--check', file], { cwd: root, stdio: 'inherit' })
+execFileSync(process.execPath, ['scripts/build-client.mjs', '--check'], { cwd: root, stdio: 'inherit' })
 console.log('syntax ok: ' + files.length + ' files')

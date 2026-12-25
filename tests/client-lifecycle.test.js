@@ -48,11 +48,12 @@ function harness({ hidden = false, wallTime = Date.now(), panelLayout = null } =
       addEventListener(name, fn) { if (!windowEvents.has(name)) windowEvents.set(name, new Set()); windowEvents.get(name).add(fn) },
       removeEventListener(name, fn) { windowEvents.get(name)?.delete(fn) } },
     document: {
+      hidden: !!hidden,
       visibilityState: hidden ? 'hidden' : 'visible',
       addEventListener(name, fn) { if (!documentEvents.has(name)) documentEvents.set(name, new Set()); documentEvents.get(name).add(fn) },
       removeEventListener(name, fn) { documentEvents.get(name)?.delete(fn) },
     },
-    AbortController, Date: class extends Date { static now() { return wallTime + now } }, console,
+    AbortController, URL, Date: class extends Date { static now() { return wallTime + now } }, console,
     performance: { now: () => now },
     setTimeout(fn, delay) { const token = {}; timeouts.set(token, { fn, at: now + delay }); return token },
     clearTimeout(token) { timeouts.delete(token) },
@@ -85,13 +86,13 @@ function harness({ hidden = false, wallTime = Date.now(), panelLayout = null } =
       disconnect() { this.nodes.clear() }
     }
   }
-  const source = fs.readFileSync(require.resolve('../lib/client'), 'utf8').replace('return module.exports', 'return { magpieSubscriptionHint, ContextProjection, ContextRow, componentOrder, layoutOrder, isExtensionId, dockExtensionsOf, componentEnabled, reorderComponent, layoutPreset, matchingPreset, dockComponents, LayoutEditor, LayoutPreview, ToolActivityRow, toolElapsed, quotaRefreshOnStep, TpsRow, useLiveTps, useQuotaResource, formatPathSegs, fmtResetHours, minutesLabel, primarySubscriptionKind, looksLikeSubscription, providerMatchesModel, modelQuotaSource, modelQuotaMeter, meterPaint, modelQuotaTitle, modelQuotaFailurePaint, modelQuotaFailTitle, modelQuotaStaleSuffix, dockCellBudget, dockMinColumns, dockDetail, largestRemainderPct, applyModelRail, planColor, planKeyOf, fmtMoney, QuotaLine, parseSeconds, PeakPanel, PeakFooterDot, RestartFooterButton, restartStep, restartPollDelay, restartProgressSteps, restartCapsOf, restartProgressActions, quotaStepRefreshDue, useModelQuota, deepseekPeakStatus, HeaderChip, SettingsPage, DeepseekPeakChip, ActivityRow, childActivityRows, childElapsed, CostRow, estimateCost, quotaFreshness, pickFoldLevel, QuotaSource, QUOTA_SOURCES, QuotaChip, QuotaUnavailable, quotaState, fmtRetryIn, contextUsage, ContextPanel, formatTokens, noteFault, noteWire, isOwnEntry, healthState, HealthBanner, WIRE_EXPECTED, quotaAdvice, STR, resetSentence, resetSentenceParts, resetKindOfName, modelCatalogReader, resetKindsFromCatalog, quotaRequest, publishConfig, apiSetConfig, setScope: function (scope) { settingsScope = scope } }')
+  const source = fs.readFileSync(require.resolve('../lib/client'), 'utf8').replace('return module.exports', 'return { magpieSubscriptionHint, ContextProjection, ContextRow, componentOrder, layoutOrder, isExtensionId, dockExtensionsOf, componentEnabled, reorderComponent, layoutPreset, matchingPreset, dockComponents, LayoutEditor, LayoutPreview, ToolActivityRow, toolElapsed, quotaRefreshOnStep, TpsRow, useLiveTps, useQuotaResource, formatPathSegs, fmtResetHours, minutesLabel, primarySubscriptionKind, looksLikeSubscription, providerMatchesModel, modelQuotaSource, modelQuotaMeter, meterPaint, modelQuotaTitle, modelQuotaFailurePaint, modelQuotaFailTitle, modelQuotaStaleSuffix, dockCellBudget, dockMinColumns, dockDetail, largestRemainderPct, applyModelRail, planColor, planKeyOf, fmtMoney, QuotaLine, parseSeconds, PeakPanel, PeakFooterDot, RestartFooterButton, openRestartDialog, disposeRestart, restartStep, restartPollDelay, restartProgressSteps, restartCapsOf, restartProgressActions, quotaStepRefreshDue, useModelQuota, deepseekPeakStatus, HeaderChip, SettingsPage, DeepseekPeakChip, ActivityRow, childActivityRows, childElapsed, CostRow, estimateCost, quotaFreshness, pickFoldLevel, QuotaSource, QUOTA_SOURCES, QuotaChip, QuotaUnavailable, quotaState, fmtRetryIn, contextUsage, ContextPanel, formatTokens, noteFault, noteWire, isOwnEntry, healthState, HealthBanner, WIRE_EXPECTED, quotaAdvice, STR, resetSentence, resetSentenceParts, resetKindOfName, modelCatalogReader, resetKindsFromCatalog, quotaRequest, publishConfig, apiSetConfig, windowTimePct, windowPace, chipSegment, panelBar, subagentCostSummary, budgetProgress, unwrapWorkspacePath, GitLine, McpAlertRow, isSafeProviderEndpointUrl, exportProviderTemplates, importProviderTemplates, setScope: function (scope) { settingsScope = scope } }')
   vm.runInNewContext(source, context)
   exported.setScope(scope)
   return {
     ...exported, requests, mutations, timers, sources, timeouts, documentEvents, windowEvents,
     setOnline(value) { context.window.navigator.onLine = value; windowEvents.get(value ? 'online' : 'offline')?.forEach(fn => fn()) },
-    setVisible(value) { context.document.visibilityState = value ? 'visible' : 'hidden'; documentEvents.get('visibilitychange')?.forEach(fn => fn()) },
+    setVisible(value) { context.document.hidden = !value; context.document.visibilityState = value ? 'visible' : 'hidden'; documentEvents.get('visibilitychange')?.forEach(fn => fn()) },
     setScopeRefuse(value) { scopeRefuse = value },
     tick() { timers.forEach(timer => timer.fn()) },
     setConfig(value) { scopeValue = value; exported.publishConfig(value) },
@@ -1172,10 +1173,27 @@ test('settings switch percentage mode and reset preferences in two steps without
   const button = () => descendants(h.renderComponent(h.SettingsPage), node => node.props?.name === 'reset')[0]
   button().props.onClick()
   assert.equal(h.mutations.length, 1, 'first click only arms')
+  assert.equal(button().props['data-armed'], 'true', 'armed button exposes countdown state')
   assert.match(textContent(button()), /Confirm reset/)
   h.advance(4000)
+  assert.equal(button().props['data-armed'], undefined, 'armed state clears after 4 s')
   assert.doesNotMatch(textContent(button()), /Confirm/, 'arming expires')
-  button().props.onClick(); button().props.onClick(); await flush(); await flush()
+  button().props.onClick()
+  // Confirm while reset is in-flight: button stays disabled and ignores duplicate clicks.
+  const h2 = harness()
+  h2.setConfig({ ...config, hideBottomOnNarrow: true, quotaPercentMode: 'left', showTps: true, cacheTtlMs: 30000 })
+  h2.renderComponent(h2.SettingsPage)
+  const b2 = () => descendants(h2.renderComponent(h2.SettingsPage), node => node.props?.name === 'reset')[0]
+  b2().props.onClick()
+  b2().props.onClick()
+  assert.equal(b2().props.disabled, true, 'reset button disables immediately while in-flight')
+  assert.equal(b2().props['aria-busy'], 'true')
+  b2().props.onClick()
+  await flush(); await flush()
+  assert.equal(h2.mutations.length, 1, 'rapid duplicate click sends only one reset mutation')
+  h2.unmount()
+
+  button().props.onClick(); await flush(); await flush()
   const ops = h.mutations[1]
   assert.ok(ops.every(op => op.op === 'unset'))
   const keys = ops.map(op => op.path[0])
@@ -1650,12 +1668,16 @@ test('subscription chips show provider, window labels and actual percentages wit
   assert.doesNotMatch(textContent(chip), /monthly/)
   const segments = descendants(chip, node => node.props?.className === 'slp-seg')
   assert.equal(segments.length, 2)
-  assert.equal(segments[0].props.title, '5h: 23% used · resets in 1.0h')
+  assert.equal(segments[0].props.title, '5h: 23% used · Elapsed 80% · delta -57% · resets in 1.0h')
   assert.equal(segments[1].props.title, '7d: 0% used')
+  assert.equal(descendants(segments[0], node => node.props?.className === 'slp-codex-time-mark')[0].props.style.left, '80%')
+  assert.equal(descendants(segments[1], node => node.props?.className === 'slp-codex-time-mark').length, 0)
   const fills = descendants(chip, node => node.props?.style?.width === '23%')
   assert.equal(fills.length, 1)
   h.advance(1800000)
-  assert.equal(descendants(render(), node => node.props?.className === 'slp-seg')[0].props.title, '5h: 23% used · resets in 30m')
+  const laterSeg = descendants(render(), node => node.props?.className === 'slp-seg')[0]
+  assert.equal(laterSeg.props.title, '5h: 23% used · Elapsed 90% · delta -67% · resets in 30m')
+  assert.equal(descendants(laterSeg, node => node.props?.className === 'slp-codex-time-mark')[0].props.style.left, '90%')
   h.unmount()
 })
 
@@ -1912,7 +1934,7 @@ test('grouped settings keep advanced controls folded and persist only the change
   h.renderComponent(h.SettingsPage)
   let view = h.renderComponent(h.SettingsPage)
   assert.deepEqual(descendants(view, node => node.type === 'h2').map(node => textContent(node).replace('ⓘ', '').trim()), [
-    'Bottom status line', 'Quota and peak hours', 'Reload and DSH update', 'Git', 'Quota sources and accounts',
+    'Bottom status line', 'Quota and peak hours', 'Reload and DSH update', 'Git', 'Budget & alerts', 'Quota sources and accounts',
   ])
   const folds = descendants(view, node => node.type === 'details')
   assert.ok(folds.some(node => textContent(node).includes('Advanced settings')))
@@ -2679,6 +2701,85 @@ test('a Host with the restart feature switched off shows no button', async () =>
   assert.equal(h.renderComponent(h.RestartFooterButton), null)
 })
 
+test('openRestartDialog marks the footer button busy while probing and clears busy on timeout', async () => {
+  const appended = []
+  const makeNode = tag => ({
+    tagName: tag.toUpperCase(),
+    attrs: {},
+    children: [],
+    style: {},
+    open: false,
+    parentNode: null,
+    setAttribute(k, v) { this.attrs[k] = v },
+    appendChild(child) { child.parentNode = this; this.children.push(child) },
+    removeChild(child) { child.parentNode = null; this.children = this.children.filter(c => c !== child) },
+    addEventListener() {},
+    showModal() { this.open = true },
+    close() { this.open = false },
+    focus() {},
+  })
+  const doc = {
+    body: {
+      appendChild(child) { child.parentNode = this; appended.push(child) },
+      removeChild(child) { child.parentNode = null },
+    },
+    createElement: makeNode,
+  }
+  const states = [], refs = [], effects = [], pending = [], timeouts = new Map(), requests = []
+  let cursor = 0, exported, now = 0
+  const React = {
+    createElement(type, props, ...children) { return { type, props, children } },
+    useState(initial) {
+      const i = cursor++
+      if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial
+      return [states[i], value => { states[i] = typeof value === 'function' ? value(states[i]) : value }]
+    },
+    useRef(initial) { const i = cursor++; return refs[i] || (refs[i] = { current: initial }) },
+    memo: component => component,
+    useEffect(fn, deps) {
+      const i = cursor++, old = effects[i]
+      if (!old || deps.some((v, n) => !Object.is(v, old.deps[n]))) pending.push(() => { old?.cleanup?.(); effects[i] = { deps, cleanup: fn() } })
+    },
+  }
+  const scope = { getSnapshot: () => ({ writable: true, value: { enabled: true } }), mutate: async () => {} }
+  const context = {
+    window: { __ModuleLoader__: { load: spec => { exported = spec.factory(() => React) } }, navigator: { onLine: true },
+      addEventListener() {}, removeEventListener() {} },
+    document: doc,
+    AbortController, URL, Date, console,
+    setTimeout(fn, delay) { const token = {}; timeouts.set(token, { fn, at: now + delay }); return token },
+    clearTimeout(token) { timeouts.delete(token) },
+    fetch(url, opts) {
+      return new Promise((resolve, reject) => {
+        requests.push({ url, opts, resolve, reject })
+        opts?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })))
+      })
+    },
+  }
+  const src = fs.readFileSync(require.resolve('../lib/client'), 'utf8').replace('return module.exports', 'return { RestartFooterButton, openRestartDialog, disposeRestart, publishConfig, setScope: function (s) { settingsScope = s } }')
+  vm.runInNewContext(src, context)
+  exported.setScope(scope)
+  exported.publishConfig({ enabled: true })
+  const renderBtn = () => { cursor = 0; const r = exported.RestartFooterButton(); while (pending.length) pending.shift()(); return r }
+  renderBtn()
+  requests[0].resolve({ status: 200, json: async () => ({ ok: true, data: { soft: true, full: true, unit: 'dsh-web.service', pid: 1 } }) })
+  await flush()
+  const btn = renderBtn()
+  assert.equal(btn.props['aria-busy'], undefined)
+  exported.openRestartDialog({ focus() {}, isConnected: true }, { soft: true, full: true, unit: 'dsh-web.service', update: null })
+  assert.equal(renderBtn().props['aria-busy'], 'true', 'button immediately shows busy while probing')
+  assert.equal(requests.length, 2)
+  // Advance past RS_PROBE_TIMEOUT_MS (8000ms): probe aborts, busy clears, dialog still opens.
+  now += 8000
+  for (const [token, task] of timeouts) if (task.at <= now) { timeouts.delete(token); task.fn() }
+  await flush(); await flush(); await flush()
+  assert.equal(renderBtn().props['aria-busy'], undefined, 'busy clears after probe timeout')
+  assert.equal(appended.length, 1, 'dialog still opens with cautious wording after timeout')
+  assert.equal(appended[0].tagName, 'DIALOG')
+  exported.disposeRestart()
+  effects.forEach(e => e.cleanup?.())
+})
+
 test('update probes follow the job across the bounce and verify the new version', () => {
   const h = harness()
   const probe = (status, data) => ({ status, body: data === undefined ? null : { ok: status === 200, data } })
@@ -2810,5 +2911,358 @@ test('a rejected settings save does not poison later valid edits', async () => {
   h.advance(700); await flush()
   assert.equal(saved.length, 1, 'unrelated edit saves cleanly after a rejected edit')
   assert.deepEqual(JSON.parse(JSON.stringify(saved[0])), [{ op: 'set', path: ['showDeepseekPeak'], value: false }])
+  h.unmount()
+})
+
+test('windowPace suppresses boundary windows and computes delta, status, ETA, and panelBar rendering', () => {
+  const h = harness()
+  // Early (<5%) and near-end (>99%) windows are suppressed
+  assert.equal(h.windowPace({ minutes: 100, usedPercent: 10 }, 96 * 60), null, 'elapsedPct=4% suppressed')
+  assert.equal(h.windowPace({ minutes: 100, usedPercent: 99 }, 0.5 * 60), null, 'elapsedPct=99.5% suppressed')
+  assert.equal(h.windowPace({ minutes: 100, usedPercent: 10 }, 100 * 60), null, 'reset >= windowSec suppressed')
+  assert.equal(h.windowPace({ minutes: 100, usedPercent: 10 }, 0), null, 'reset <= 0 suppressed')
+
+  // Fast pace (+20%), ETA before reset
+  const fast = h.windowPace({ minutes: 100, usedPercent: 40 }, 80 * 60)
+  assert.equal(fast.elapsedPct, 20)
+  assert.equal(fast.delta, 20)
+  assert.equal(fast.status, 'fast')
+  assert.equal(fast.etaSec, 30 * 60) // elapsed=20m, remaining=60/40*20m=30m < 80m reset
+
+  // Slow pace (-15%), no ETA
+  const slow = h.windowPace({ minutes: 100, usedPercent: 15 }, 70 * 60)
+  assert.equal(slow.elapsedPct, 30)
+  assert.equal(slow.delta, -15)
+  assert.equal(slow.status, 'slow')
+  assert.equal(slow.etaSec, null)
+
+  // On-track with delta +5..+7 still computes ETA when proj < reset
+  const warm = h.windowPace({ minutes: 100, usedPercent: 56 }, 50 * 60)
+  assert.equal(warm.status, 'on-track')
+  assert.equal(warm.delta, 6)
+  assert.ok(warm.etaSec !== null && warm.etaSec < 50 * 60)
+
+  // On-track with delta < 5 has no ETA
+  const steady = h.windowPace({ minutes: 100, usedPercent: 52 }, 50 * 60)
+  assert.equal(steady.status, 'on-track')
+  assert.equal(steady.delta, 2)
+  assert.equal(steady.etaSec, null)
+
+  // panelBar renders .slp-bar-pace-mark flipped in 'left' mode
+  const metric = { used: 40, shown: 60, word: '60% left' }
+  const leftBar = h.panelBar('w1', '5h', metric, 80 * 60, fast, 'left')
+  const mark = descendants(leftBar, node => node.props?.className === 'slp-bar-pace-mark')[0]
+  assert.ok(mark)
+  assert.equal(mark.props.style.left, '80%', 'flipped 100 - 20 = 80% in left mode')
+  assert.equal(descendants(leftBar, node => node.props?.className === 'slp-bar-pace').length, 1)
+
+  const usedBar = h.panelBar('w1', '5h', { used: 40, shown: 40, word: '40% used' }, 80 * 60, fast, 'used')
+  assert.equal(descendants(usedBar, node => node.props?.className === 'slp-bar-pace-mark')[0].props.style.left, '20%')
+
+  // panelBar omits .slp-bar-pace when on-track with no ETA
+  const steadyBar = h.panelBar('w2', '5h', { used: 52, shown: 52, word: '52% used' }, 50 * 60, steady, 'used')
+  assert.equal(descendants(steadyBar, node => node.props?.className === 'slp-bar-pace').length, 0)
+  assert.equal(descendants(steadyBar, node => node.props?.className === 'slp-bar-pace-mark').length, 1)
+
+  // windowTimePct includes early/late active windows and parses explicit 5h/7d labels
+  assert.equal(h.windowTimePct({ minutes: 300, label: '5h' }, 0), null)
+  assert.equal(h.windowTimePct({ minutes: 300, label: '5h' }, 300 * 60), null)
+  assert.equal(h.windowTimePct({ label: 'Credits' }, 3600), null)
+  assert.equal(h.windowTimePct({ minutes: 10080, label: '7d' }, 600000), 0.8)
+  assert.equal(h.windowTimePct({ label: '5h' }, 9000), 50)
+  assert.equal(h.windowTimePct({ short: '7d' }, 302400), 50)
+
+  // chipSegment renders .slp-codex-time-mark in used and left modes, omitting when null
+  const usedSeg = h.chipSegment('5h', '5h', { used: 40, shown: 40, word: '40% used' }, 9000, '5h: 40% used', null, 30, 'used')
+  assert.equal(descendants(usedSeg, node => node.props?.className === 'slp-codex-time-mark')[0].props.style.left, '30%')
+  const leftSeg = h.chipSegment('5h', '5h', { used: 40, shown: 60, word: '60% left' }, 9000, '5h: 60% left', null, 30, 'left')
+  assert.equal(descendants(leftSeg, node => node.props?.className === 'slp-codex-time-mark')[0].props.style.left, '70%')
+  const noMarkSeg = h.chipSegment('c', 'Credits', { used: 40, shown: 40, word: '40% used' }, 0, 'Credits: 40% used', null, null, 'used')
+  assert.equal(descendants(noMarkSeg, node => node.props?.className === 'slp-codex-time-mark').length, 0)
+
+  // panelBar keeps the vertical marker even when pace is suppressed (early window)
+  const earlyBar = h.panelBar('w-early', '7d', { used: 5, shown: 5, word: '5% used' }, 600000, null, 'used', 2.5)
+  assert.equal(descendants(earlyBar, node => node.props?.className === 'slp-bar-pace').length, 0)
+  assert.equal(descendants(earlyBar, node => node.props?.className === 'slp-bar-pace-mark')[0].props.style.left, '2.5%')
+  assert.match(earlyBar.props.title, /3% elapsed/)
+  h.unmount()
+})
+
+test('layoutPreset("native") and matchingPreset handle native preset toggles', () => {
+  const h = harness()
+  const preset = h.layoutPreset('native')
+  assert.equal(preset.showGit, true)
+  assert.equal(preset.showCost, true)
+  assert.equal(preset.showTps, true)
+  assert.equal(preset.showActivity, true)
+  assert.equal(preset.showContext, false)
+  assert.equal(preset.showTools, false)
+  assert.equal(h.matchingPreset(preset), 'native')
+  assert.equal(h.matchingPreset({ ...preset, showContext: true, showTools: true }), 'balanced')
+  assert.equal(h.matchingPreset({ ...preset, showContext: true }), 'custom')
+  h.unmount()
+})
+
+test('restartCapsOf extracts updateBlocked when nodeIncompatible is true and omits it otherwise', () => {
+  const h = harness()
+  const blocked = h.restartCapsOf({
+    body: {
+      ok: true,
+      data: {
+        soft: true,
+        full: true,
+        unit: 'dsh-web.service',
+        update: { nodeIncompatible: true, latest: '0.3.0', requiredNode: '>=22.0.0', currentNode: 'v20.11.0', available: false },
+      },
+    },
+  })
+  assert.deepEqual(JSON.parse(JSON.stringify(blocked.updateBlocked)), {
+    latest: '0.3.0',
+    requiredNode: '>=22.0.0',
+    currentNode: 'v20.11.0',
+  })
+
+  const compatible = h.restartCapsOf({
+    body: {
+      ok: true,
+      data: {
+        soft: true,
+        full: true,
+        unit: 'dsh-web.service',
+        update: { available: true, helper: true, installed: '0.2.2', latest: '0.2.3', nodeIncompatible: false },
+      },
+    },
+  })
+  assert.equal('updateBlocked' in compatible, false)
+  assert.deepEqual(JSON.parse(JSON.stringify(compatible.update)), { latest: '0.2.3', installed: '0.2.2' })
+  h.unmount()
+})
+
+test('subagentCostSummary sums priced direct children, ignores unpriced, and returns null when none priced', () => {
+  const h = harness()
+  const catalog = [{ id: 'c1' }, { id: 'c2' }, { id: 'c3' }, { id: 'c4' }]
+  const state = {
+    projectionsBySession: {
+      c1: { values: { statuslineMetrics: { session: { pricedMessages: 2, amountCny: 1.5, amountUsd: 0.2 } } } },
+      c2: { values: { statuslineMetrics: { session: { pricedMessages: 1, amountCny: 0.5 } } } },
+      c3: { values: { statuslineMetrics: { session: { pricedMessages: 0, amountCny: 9.9, amountUsd: 9.9 } } } },
+      c4: { values: {} },
+    },
+  }
+  const summary = h.subagentCostSummary(catalog, state)
+  assert.equal(summary.count, 2)
+  assert.equal(summary.amountCny, 2)
+  assert.equal(summary.amountUsd, 0.2)
+
+  assert.equal(h.subagentCostSummary([{ id: 'c3' }, { id: 'c4' }], state), null)
+  assert.equal(h.subagentCostSummary([], state), null)
+  assert.equal(h.subagentCostSummary(catalog, null), null)
+  h.unmount()
+})
+
+test('budgetProgress classifies ok/warn/over and skips disabled zero limits', () => {
+  const h = harness()
+  const okRes = h.budgetProgress({ cnyUnits: 790000000, usdUnits: 500000000 }, { dailyBudgetCny: 10, dailyBudgetUsd: 0 })
+  assert.equal(okRes.length, 1, 'zero USD limit is skipped')
+  assert.equal(okRes[0].key, 'Cny')
+  assert.equal(okRes[0].pct, 79)
+  assert.equal(okRes[0].level, 'ok')
+
+  const warnRes = h.budgetProgress({ cnyUnits: 800000000, usdUnits: 990000000 }, { dailyBudgetCny: 10, dailyBudgetUsd: 10 })
+  assert.equal(warnRes[0].level, 'warn')
+  assert.equal(warnRes[1].level, 'warn')
+
+  const overRes = h.budgetProgress({ cnyUnits: 1000000000, usdUnits: 1200000000 }, { dailyBudgetCny: 10, dailyBudgetUsd: 10 })
+  assert.equal(overRes[0].level, 'over')
+  assert.equal(overRes[1].level, 'over')
+  assert.equal(overRes[1].pct, 120)
+
+  assert.deepEqual(JSON.parse(JSON.stringify(h.budgetProgress(null, { dailyBudgetCny: 10 }))), [])
+  h.unmount()
+})
+
+test('unwrapWorkspacePath handles string, multi-dir array, {path}/{cwd} objects, and null', () => {
+  const h = harness()
+  assert.equal(h.unwrapWorkspacePath('/repo/a'), '/repo/a')
+  assert.equal(h.unwrapWorkspacePath(''), null)
+  assert.equal(h.unwrapWorkspacePath(['', '/repo/b', '/repo/c']), '/repo/b')
+  assert.equal(h.unwrapWorkspacePath([{ path: '/repo/obj-path' }, '/repo/other']), '/repo/obj-path')
+  assert.equal(h.unwrapWorkspacePath({ path: '/repo/p' }), '/repo/p')
+  assert.equal(h.unwrapWorkspacePath({ cwd: '/repo/c' }), '/repo/c')
+  assert.equal(h.unwrapWorkspacePath({}), null)
+  assert.equal(h.unwrapWorkspacePath([]), null)
+  assert.equal(h.unwrapWorkspacePath(null), null)
+  assert.equal(h.unwrapWorkspacePath(undefined), null)
+  h.unmount()
+})
+
+test('GitLine renders worktree badge, execHost fallback, error retry, and fileEntries panel badges', () => {
+  const h = harness()
+  // Muted execHost fallback when no repo
+  const hostView = h.renderIsolated(h.GitLine, { execHost: { id: 'remote-box' }, data: null })
+  assert.equal(textContent(hostView).trim(), '⚙ remote-box')
+  assert.equal(descendants(hostView, node => node.props?.className === 'slp-git-trigger').length, 0)
+
+  // Error state ⎇ ? clicks straight to refresh(true)
+  let refreshed = 0
+  const errView = h.renderIsolated(h.GitLine, {
+    data: null,
+    error: 'git-failed',
+    errorVisible: true,
+    refresh: manual => { if (manual) refreshed++ },
+  })
+  const errBtn = descendants(errView, node => node.props?.className === 'slp-git-trigger')[0]
+  assert.match(textContent(errBtn), /⎇ \?/)
+  errBtn.props.onClick()
+  assert.equal(refreshed, 1)
+
+  // Repo with worktree badge and fileEntries popover badges
+  const repoData = {
+    isRepo: true,
+    branch: 'feat',
+    ahead: 1,
+    behind: 0,
+    counts: { staged: 1, unstaged: 1, untracked: 1, conflict: 1 },
+    fileEntries: [
+      { path: 'a.js', kind: 'staged', xy: 'A ' },
+      { path: 'b.js', kind: 'unstaged', xy: ' M' },
+      { path: 'c.js', kind: 'both', xy: 'MM' },
+      { path: 'd.js', kind: 'untracked', xy: '??' },
+      { path: 'e.js', kind: 'conflict', xy: 'UU' },
+    ],
+  }
+  refreshed = 0
+  const props = {
+    data: repoData,
+    worktree: { baseCommit: 'abcdef123456' },
+    refresh: manual => { if (manual) refreshed++ },
+  }
+  let view = h.renderIsolated(h.GitLine, props)
+  assert.equal(descendants(view, node => node.props?.className === 'slp-git-wt')[0].children[0], 'wt')
+  assert.equal(descendants(view, node => node.props?.className === 'slp-git-panel').length, 0)
+
+  descendants(view, node => node.props?.className === 'slp-git-trigger')[0].props.onClick()
+  assert.equal(refreshed, 1, 'opening git panel triggers refresh')
+  view = h.renderComponent(h.GitLine, props)
+  const panel = descendants(view, node => node.props?.className?.includes('slp-git-panel'))[0]
+  assert.ok(panel)
+  const badges = descendants(panel, node => node.props?.className === 'slp-git-badge').map(node => textContent(node))
+  assert.deepEqual(badges, ['S', 'M', 'SM', '?', '!'])
+  h.unmount()
+})
+
+test('McpAlertRow hides when disabled/unsupported/healthy and renders sanitized unhealthy popover', async () => {
+  const disabled = harness()
+  assert.equal(disabled.renderIsolated(disabled.McpAlertRow, { config: { enabled: true, showMcpAlert: false } }), null)
+  assert.equal(disabled.requests.length, 0)
+  disabled.unmount()
+
+  const healthy = harness()
+  healthy.renderIsolated(healthy.McpAlertRow, { config: { enabled: true, showMcpAlert: true } })
+  healthy.requests[0].resolve({ ok: true, data: { supported: true, unhealthy: [] } })
+  await flush()
+  assert.equal(healthy.renderComponent(healthy.McpAlertRow, { config: { enabled: true, showMcpAlert: true } }), null)
+  healthy.unmount()
+
+  const unsupported = harness()
+  unsupported.renderIsolated(unsupported.McpAlertRow, { config: { enabled: true, showMcpAlert: true } })
+  unsupported.requests[0].resolve({ ok: true, data: { supported: false, unhealthy: [{ name: 'x', state: 'error' }] } })
+  await flush()
+  assert.equal(unsupported.renderComponent(unsupported.McpAlertRow, { config: { enabled: true, showMcpAlert: true } }), null)
+  unsupported.unmount()
+
+  const h = harness()
+  const props = { config: { enabled: true, showMcpAlert: true } }
+  h.renderIsolated(h.McpAlertRow, props)
+  h.requests[0].resolve({
+    ok: true,
+    data: {
+      supported: true,
+      unhealthy: [
+        { name: 'github', state: 'error', reason: 'timeout' },
+        { name: 'linear', state: 'disconnected' },
+      ],
+    },
+  })
+  await flush()
+  let view = h.renderComponent(h.McpAlertRow, props)
+  const trigger = descendants(view, node => node.props?.className === 'slp-mcp-trigger')[0]
+  assert.equal(textContent(trigger), 'MCP !2')
+  trigger.props.onClick()
+  view = h.renderComponent(h.McpAlertRow, props)
+  const items = descendants(view, node => node.props?.className === 'slp-mcp-item')
+  assert.equal(items.length, 2)
+  assert.match(textContent(items[0]), /github.*error.*timeout/)
+  assert.match(textContent(items[1]), /linear.*disconnected/)
+  h.unmount()
+})
+
+test('exportProviderTemplates and importProviderTemplates sanitize fields, reject unsafe inputs, and merge up to 16', () => {
+  const h = harness()
+  assert.equal(h.isSafeProviderEndpointUrl('https://api.example.com/v1/usage'), true)
+  assert.equal(h.isSafeProviderEndpointUrl('http://api.example.com/v1/usage'), false)
+  assert.equal(h.isSafeProviderEndpointUrl('https://127.0.0.1/usage'), false)
+  assert.equal(h.isSafeProviderEndpointUrl('https://localhost/usage'), false)
+  assert.equal(h.isSafeProviderEndpointUrl('https://192.168.1.1/usage'), false)
+  assert.equal(h.isSafeProviderEndpointUrl('https://10.0.0.1/usage'), false)
+  assert.equal(h.isSafeProviderEndpointUrl('https://[::1]/usage'), false)
+
+  const exported = JSON.parse(h.exportProviderTemplates([
+    {
+      id: 'acme',
+      label: 'Acme',
+      style: 'balance',
+      apiKeyEnv: 'ACME_API_KEY',
+      unexpectedSecret: 'should-strip',
+      match: { providerExact: ['acme'], extra: ['nope'] },
+      endpoints: [{ url: 'https://api.acme.example/quota', auth: 'bearer', parse: { mode: 'deepseek-balance', bogus: 1 }, extraField: true }],
+    },
+  ]))
+  assert.equal(exported.length, 1)
+  assert.equal('unexpectedSecret' in exported[0], false)
+  assert.equal('extra' in exported[0].match, false)
+  assert.equal('extraField' in exported[0].endpoints[0], false)
+  assert.equal('bogus' in exported[0].endpoints[0].parse, false)
+
+  assert.deepEqual(JSON.parse(JSON.stringify(h.importProviderTemplates('{not json', []))), { ok: false, error: 'setTplErrJson' })
+  assert.equal(h.importProviderTemplates(JSON.stringify([{
+    id: 'bad-cred',
+    apiKeyEnv: 'sk-literal-secret-key',
+    endpoints: [{ url: 'https://api.acme.example/quota', parse: { mode: 'deepseek-balance' } }],
+  }]), []).error, 'setTplErrCred')
+  assert.equal(h.importProviderTemplates(JSON.stringify([{
+    id: 'bad-url',
+    apiKeyEnv: 'ACME_API_KEY',
+    endpoints: [{ url: 'http://127.0.0.1:8080/quota', parse: { mode: 'deepseek-balance' } }],
+  }]), []).error, 'setTplErrUrl')
+  assert.equal(h.importProviderTemplates(JSON.stringify([{
+    id: 'bad-https',
+    apiKeyEnv: 'ACME_API_KEY',
+    endpoints: [{ url: 'http://api.acme.example/quota', parse: { mode: 'deepseek-balance' } }],
+  }]), []).error, 'setTplErrUrl')
+
+  // Merge updates existing by id and caps total at 16
+  const existing = Array.from({ length: 15 }, (_, i) => ({
+    id: 'p' + i,
+    label: 'P' + i,
+    style: 'balance',
+    apiKeyEnv: 'KEY_' + i,
+    enabled: true,
+    onTurn: false,
+    match: { providerExact: [], providerSub: [], modelPrefix: [] },
+    endpoints: [{ url: 'https://api.acme.example/' + i, parse: { mode: 'deepseek-balance' } }],
+  }))
+  const incoming = [
+    { id: 'p0', label: 'Updated P0', apiKeyEnv: 'NEW_KEY_0', endpoints: [{ url: 'https://api.acme.example/updated', parse: { mode: 'deepseek-balance' } }] },
+    { id: 'p15', label: 'Added P15', apiKeyEnv: 'KEY_15', endpoints: [{ url: 'https://api.acme.example/15', parse: { mode: 'deepseek-balance' } }] },
+    { id: 'p16', label: 'Over Cap', apiKeyEnv: 'KEY_16', endpoints: [{ url: 'https://api.acme.example/16', parse: { mode: 'deepseek-balance' } }] },
+  ]
+  const res = h.importProviderTemplates(JSON.stringify(incoming), existing)
+  assert.equal(res.ok, true)
+  assert.equal(res.updated, 1)
+  assert.equal(res.added, 1)
+  assert.equal(res.providers.length, 16)
+  assert.equal(res.providers[0].label, 'Updated P0')
+  assert.equal(res.providers[15].id, 'p15')
   h.unmount()
 })

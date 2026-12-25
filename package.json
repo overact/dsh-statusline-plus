@@ -42,6 +42,7 @@
     "icon.svg"
   ],
   "scripts": {
+    "build:client": "node scripts/build-client.mjs",
     "check": "node scripts/check-syntax.mjs",
     "test": "node --test --test-reporter=tap --experimental-test-isolation=none tests/*.test.js",
     "verify": "node scripts/verify.mjs",

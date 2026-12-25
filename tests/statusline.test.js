@@ -915,12 +915,13 @@ test('Git UI reports a repository it cannot read, and recovers', async () => {
     const element = dock.component({ sessionId: 's1', useSessions: select => select({ byId: { s1: { cwd: '/tmp/repo' } } }), useProjection: () => null })
     const render = () => renderer.render(element.type, element.props)
     const gitNode = panel => rowGroups(panel).find(node => node.props.key === 'git')
+    const renderGit = node => { const r = harness.createRenderer(); const out = r.render(node.type, node.props); r.unmount(); return out }
     render()
     harness.gitResolvers[0](null, 'git-unsafe-repo')
     await new Promise(setImmediate)
     const failed = gitNode(render())
     assert.equal(failed.props.errorVisible, true, 'a lasting failure shows at once')
-    const button = failed.type(failed.props).props.children[0]
+    const button = renderGit(failed).props.children[0]
     assert.equal(button.props.children[1].props.children[0], '⎇ ?')
     assert.match(button.props.title, /safe\.directory/)
 
@@ -931,13 +932,13 @@ test('Git UI reports a repository it cannot read, and recovers', async () => {
     await new Promise(setImmediate)
     const absent = gitNode(render())
     assert.equal(absent.props.errorVisible, false)
-    assert.equal(absent.type(absent.props), null, 'outside a repository nothing shows')
+    assert.equal(renderGit(absent), null, 'outside a repository nothing shows')
 
     absent.props.refresh()
     harness.gitResolvers[2](null, 'git-failed')
     await new Promise(setImmediate)
     const afterAbsent = gitNode(render())
-    assert.equal(afterAbsent.type(afterAbsent.props).props.children[0].props.children[1].props.children[0], '⎇ ?',
+    assert.equal(renderGit(afterAbsent).props.children[0].props.children[1].props.children[0], '⎇ ?',
       'an earlier "no repository" answer is not data to fall back on')
     renderer.unmount()
   } finally { harness.restore() }
@@ -983,7 +984,7 @@ test('Git UI names the failure behind a stale mark and marks uncounted untracked
     const element = dock.component({ sessionId: 's1', useSessions: select => select({ byId: { s1: { cwd: '/tmp/repo' } } }), useProjection: () => null })
     const render = () => renderer.render(element.type, element.props)
     const gitNode = panel => rowGroups(panel).find(node => node.props.key === 'git')
-    const pieces = node => node.type(node.props).props.children[0].props.children[0]
+    const pieces = node => { const r = harness.createRenderer(); const out = r.render(node.type, node.props); r.unmount(); return out.props.children[0].props.children[0] }
     render()
     harness.gitResolvers[0]({ isRepo: true, repoRoot: '/tmp/repo', branch: 'main', untrackedUnknown: true,
       counts: { staged: 0, unstaged: 0, untracked: 0, conflict: 0 }, lineStats: null })
@@ -1863,4 +1864,79 @@ test('Git only caches found repositories, so a new git init is seen at once', as
   repo = true
   assert.equal((await __test.fetchGitStatus(subprocess, '/tmp/repo', undefined, undefined, cache)).isRepo, true)
   assert.equal(revParse, 2)
+})
+
+test('parseGitStatusV2 classifies fileEntries for staged, unstaged, both, untracked, rename, and conflict', () => {
+  const out = __test.parseGitStatusV2([
+    '# branch.head main',
+    '1 M. N... 100 100 100 100 100 staged.ts',
+    '1 .M N... 100 100 100 100 100 unstaged.ts',
+    '1 MM N... 100 100 100 100 100 both.ts',
+    '? untracked.txt',
+    '2 R. N... 100 100 100 100 100 R100 renamed.ts',
+    'old.ts',
+    'u UU N... 100 100 100 100 100 100 100 conflict.ts',
+  ].join('\0'))
+  assert.deepEqual(out.fileEntries, [
+    { path: 'staged.ts', kind: 'staged', xy: 'M.' },
+    { path: 'unstaged.ts', kind: 'unstaged', xy: '.M' },
+    { path: 'both.ts', kind: 'both', xy: 'MM' },
+    { path: 'untracked.txt', kind: 'untracked', xy: '??' },
+    { path: 'renamed.ts', kind: 'staged', xy: 'R.' },
+    { path: 'conflict.ts', kind: 'conflict', xy: 'UU' },
+  ])
+})
+
+test('new config keys clamp budgets, reject invalid raw budgets, and default alert flags', () => {
+  const defaults = __test.sanitizeConfig({})
+  assert.equal(defaults.dailyBudgetCny, 0)
+  assert.equal(defaults.dailyBudgetUsd, 0)
+  assert.equal(defaults.showMcpAlert, true)
+
+  const sanitized = __test.sanitizeConfig({
+    dailyBudgetCny: 12.345,
+    dailyBudgetUsd: -5,
+    showMcpAlert: 'false',
+  })
+  assert.equal(sanitized.dailyBudgetCny, 12.35)
+  assert.equal(sanitized.dailyBudgetUsd, 0)
+  assert.equal(sanitized.showMcpAlert, false)
+  assert.equal(__test.sanitizeConfig({ dailyBudgetCny: 999999 }).dailyBudgetCny, 100000)
+  assert.equal(__test.sanitizeConfig({ dailyBudgetUsd: { toString: 1 } }).dailyBudgetUsd, 0)
+
+  assert.doesNotThrow(() => __test.assertRawConfig({ dailyBudgetCny: 25.5, dailyBudgetUsd: 0, showMcpAlert: false }))
+  for (const bad of [
+    { dailyBudgetCny: -1 },
+    { dailyBudgetCny: 100001 },
+    { dailyBudgetCny: '10' },
+    { dailyBudgetUsd: NaN },
+    { dailyBudgetUsd: Infinity },
+    { showMcpAlert: 'yes' },
+  ]) {
+    assert.throws(() => __test.assertRawConfig(bad), /Invalid configuration/)
+  }
+})
+
+test('readSessionModel falls back to options.query.readSession when no disk log exists', async () => {
+  const { readSessionModel } = require('../lib/session-log.js')
+  const id = '99999999-9999-4999-8999-999999999999'
+  const tried = []
+  const model = await readSessionModel(id, {
+    query: {
+      readSession: async candidate => {
+        tried.push(candidate)
+        if (candidate === 'session-' + id) {
+          return {
+            events: [
+              { type: 'request/header', data: { header: { config: { provider: 'deepseek', model: 'deepseek-flash' } } } },
+              { type: 'request/header', data: { header: { config: { provider: 'openai', model: 'gpt-6-astra' } } } },
+            ],
+          }
+        }
+        throw new Error('not found')
+      },
+    },
+  })
+  assert.deepEqual(tried, [id, 'session-' + id])
+  assert.deepEqual(model, { provider: 'openai', model: 'gpt-6-astra' })
 })

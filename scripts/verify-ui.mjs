@@ -104,6 +104,14 @@ async function verifyMagpieAccounts(page, folder) {
   const chips = page.locator('.slp-quota-trigger')
   const chip = chips.first()
   await chip.waitFor()
+  const timeMarks = chip.locator('.slp-codex-time-mark')
+  if (await timeMarks.count() !== 2) throw new Error('Header 5h/7d bars should show two current-time markers')
+  const markMetrics = await timeMarks.evaluateAll(nodes => nodes.map(node => {
+    const rect = node.getBoundingClientRect()
+    return { left: node.style.left, width: rect.width, height: rect.height }
+  }))
+  if (markMetrics.some(m => m.width <= 0 || m.height <= 0)) throw new Error('Current-time marker has zero bounding box: ' + JSON.stringify(markMetrics))
+  if (markMetrics[0].left !== '50%' || markMetrics[1].left !== '0.8%') throw new Error('Unexpected current-time marker positions: ' + JSON.stringify(markMetrics))
   const longName = chips.nth(1).locator('.slp-quota-name')
   if ((await longName.innerText()).trim() !== 'Custom Lo') throw new Error('Unknown subscription name was not clipped to nine code points')
   if (!(await longName.getAttribute('class')).includes('slp-quota-name-clipped')) throw new Error('Clipped subscription name did not fade its edge')
@@ -288,6 +296,10 @@ async function verifyCost(page, folder, live) {
     if (tokens.join('|') !== '12K|1M|0.2K') throw new Error('Token formatting differs from settled counts')
     const text = (await rows.allInnerTexts()).join(' ')
     if (!['Input', 'Cache', 'Output', '$2.00', '$3.00', '$5.00', '20%', '30%', '50%'].every(value => text.includes(value))) throw new Error('Missing component fees or shares')
+    const turnLine = await panel.locator('.slp-cost-turn').textContent()
+    if (!/Turn ≈\$2\.50/.test(turnLine || '')) throw new Error('Missing current turn cost line: ' + turnLine)
+    const sparkBars = await panel.locator('.slp-cost-spark .slp-cost-spark-bar').count()
+    if (sparkBars !== 7) throw new Error('Expected 7 sparkline bars, got ' + sparkBars)
   }
   await page.setViewportSize({ width: 390, height: 844 })
   const size = await geometry(page, panel, 250)
@@ -363,6 +375,9 @@ async function verifyRestart(page, folder) {
   // the Host foreground token. Literal white would vanish on that surface.
   const theme = await page.evaluate(() => {
     const body = document.body
+    const freeze = document.createElement('style')
+    freeze.textContent = '*{transition:none!important}'
+    document.head.append(freeze)
     const tokens = {
       '--dsw-alias-brand-primary': 'rgb(249, 250, 251)',
       '--dsw-alias-label-primary-foreground': 'rgb(15, 17, 21)',
@@ -376,12 +391,14 @@ async function verifyRestart(page, folder) {
       body.style.setProperty(name, value)
     }
     const update = document.querySelector('dialog.slp-rs-dialog button[data-variant="update"]')
-    return {
+    const result = {
       updateColor: getComputedStyle(update).color,
       updateBackground: getComputedStyle(update).backgroundColor,
       dialog: getComputedStyle(document.querySelector('dialog.slp-rs-dialog')).backgroundColor,
       previous,
     }
+    freeze.remove()
+    return result
   })
   if (theme.updateColor !== 'rgb(15, 17, 21)' || theme.updateBackground !== 'rgb(249, 250, 251)') {
     throw new Error('Update button does not follow theme foreground tokens: ' + JSON.stringify(theme))
@@ -475,8 +492,27 @@ async function verifyRestart(page, folder) {
   if (await fresh.locator('button[data-variant="update"]').count()) throw new Error('The dialog offered an update the Host no longer offers')
   if (await fresh.locator('.slp-rs-update').count()) throw new Error('The dialog still names a stale update target')
   await page.waitForFunction(() => document.querySelector('#fixture-footer .slp-rs-btn')?.getAttribute('data-update') === null)
+  // Confirm colored variant hover feedback is not shadowed by `.slp-rs-act:hover`.
+  const primaryBtn = fresh.locator('button[data-variant="primary"]')
+  const bgBefore = await primaryBtn.evaluate(node => getComputedStyle(node).backgroundColor)
+  await primaryBtn.hover()
+  await page.waitForFunction(prev => getComputedStyle(document.querySelector('dialog.slp-rs-dialog button[data-variant="primary"]')).backgroundColor !== prev, bgBefore, { timeout: 2000 }).catch(() => {
+    throw new Error('Primary restart dialog button has no hover feedback: ' + bgBefore)
+  })
   await fresh.locator('.slp-rs-actions button').first().click()
-  return { panel: 'restart', lifecycle: 'green arrow badge, animated stop/install/reconcile/start steps, offline install state, verifying recovery, elapsed line, rollback actions, stale offer re-checked passed', screenshot: relative(root, screenshot) }
+  // A Node-incompatible update warns without offering an Update button.
+  await page.evaluate(() => { window.slpRestart.update = { supported: true, helper: true, available: false, nodeIncompatible: true, installed: '0.2.2', latest: '0.3.0', requiredNode: '>=22.0.0', currentNode: 'v20.11.0' } })
+  await button.click()
+  const blocked = page.locator('dialog.slp-rs-dialog').first()
+  await blocked.waitFor()
+  const nodeWarn = blocked.locator('.slp-rs-node-warn')
+  await nodeWarn.waitFor()
+  if (await blocked.locator('button[data-variant="update"]').count()) throw new Error('The dialog offered an update despite nodeIncompatible')
+  const warnText = await nodeWarn.textContent()
+  if (!/0\.3\.0/.test(warnText || '') || !/>=22\.0\.0/.test(warnText || '') || !/v20\.11\.0/.test(warnText || '')) throw new Error('Node-incompatible warning is missing version details: ' + warnText)
+  await blocked.locator('.slp-rs-actions button').first().click()
+  await page.evaluate(() => { window.slpRestart.update = undefined })
+  return { panel: 'restart', lifecycle: 'green arrow badge, animated stop/install/reconcile/start steps, offline install state, verifying recovery, elapsed line, rollback actions, stale offer re-checked, nodeIncompatible warning passed', screenshot: relative(root, screenshot) }
 }
 
 // The sentence and scope's own line boxes, not the paragraph (which spans the
@@ -575,9 +611,11 @@ async function verifyReset(page, folder) {
   await page.screenshot({ path: screenshot, clip: { x: 0, y: 0, width: page.viewportSize().width, height: 160 } })
   // Hovering holds it past its deadline; leaving resumes the time left.
   await drawer.hover()
+  if (await drawer.getAttribute('data-paused') !== 'true') throw new Error('Reset drawer did not mark data-paused while hovered')
   await page.clock.runFor(12000)
   if (!await drawer.isVisible()) throw new Error('Reset drawer left while hovered')
   await page.mouse.move(2, 840)
+  if (await drawer.getAttribute('data-paused') !== null) throw new Error('Reset drawer kept data-paused after pointer left')
   await page.clock.runFor(7000)
   if (!await drawer.isVisible()) throw new Error('Reset drawer did not resume with its remaining time')
   await page.clock.runFor(3500)

@@ -32,7 +32,7 @@ export function selectChecks(files, { all = false, ui = 'auto', styleOnly = fals
     'reset-feed': ['reset-feed', 'statusline'],
   }
   for (const file of files) {
-    if (file === 'lib/client.js') { add('client-lifecycle'); panels.add('all') }
+    if (file === 'lib/client.js' || /^src\/client\/.+\.js$/.test(file)) { add('client-lifecycle'); panels.add('all') }
     else if (file === 'package.json' || file === 'cordis.patch.yml' || file === 'lib/index.js') { full = true; panels.add('all') }
     else if (/^lib\/.+\.js$/.test(file)) {
       const mapped = mappings[file.slice(4, -3)]
@@ -44,7 +44,8 @@ export function selectChecks(files, { all = false, ui = 'auto', styleOnly = fals
     else if (/^scripts\/.*\.mjs$/.test(file)) add('verification')
   }
   if (styleOnly) {
-    if (all || !files.length || files.some(file => file !== 'lib/client.js')) throw new Error('--style-only requires only lib/client.js; use it only for CSS edits')
+    const styleFiles = new Set(['lib/client.js', 'src/client/10-styles.js'])
+    if (all || !files.length || files.some(file => !styleFiles.has(file))) throw new Error('--style-only requires only lib/client.js and/or src/client/10-styles.js; use it only for CSS edits')
     tests.clear(); full = false
   }
   const panel = ui === 'none' ? null : ui !== 'auto' ? ui : all || panels.size ? 'all' : null
