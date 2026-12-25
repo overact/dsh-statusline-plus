@@ -35,7 +35,7 @@ If you installed an earlier version by hand, remove the `@local/dsh-statusline-p
 
 ### 1 · Balances and quotas
 
-Chips in the session header for DeepSeek, Kimi Code, Z.ai / Zhipu, Claude, Antigravity (shown as `Agy` to keep the header short), Codex, OpenCode Go and OpenRouter, plus any other subscription your Magpie reports. By default the chip follows the model the session uses; **Show all subscription quotas** shows every enabled source instead. Click a chip for details and a manual refresh. When Codex, Antigravity, Claude or Grok resets quota for everyone, a short notice slides out under the chip ([reset notices](docs/features/reset-alerts.md)).
+Chips in the session header for DeepSeek, Kimi Code, Z.ai / Zhipu, Claude, Antigravity (shown as `Agy` to keep the header short), Codex, OpenCode Go and OpenRouter, plus any other subscription your Magpie reports. By default the chip follows the model the session uses; **Show all subscription quotas** shows every enabled source instead. Click a chip for details (including an expected-elapsed pace marker and projected exhaustion ETA when burning fast) and a manual refresh. Outbound quota requests respect DSH's HTTP proxy settings (`@deepseek-ai/dsh-http-proxy`, with `EnvHttpProxyAgent` fallback on older Hosts and loopback bypass for Magpie). When Codex, Antigravity, Claude or Grok resets quota for everyone, a short notice slides out under the chip ([reset notices](docs/features/reset-alerts.md)); optional **Background tab notifications** notify once while the tab is hidden.
 
 <p><img src="docs/images/quota-panel.png" width="560" alt="The DeepSeek balance chip opened: total ¥12.34 with topped-up and granted balances, update time and a Refresh button"></p>
 
@@ -51,7 +51,7 @@ A year without a holiday calendar leaves only weekdays inside a peak window unkn
 
 ### 3 · Session metrics under the composer
 
-One row, in the order you choose: Git branch and changes, context usage, streaming speed (TPS), API reference cost, direct subagents, and running tools. Cost and Subagents open detail panels.
+One row, in the order you choose (including a **DSH 0.3+** complementary preset): Git branch, linked worktree badge (`wt`) and changes, context usage, streaming speed (TPS), API reference cost, direct subagents, and running tools, plus a zero-noise `MCP !N` badge that stays hidden until a configured MCP server is unhealthy. Git opens a changed-files popover with status badges and manual refresh (and shows `⚙ <host>` on non-local execution hosts); Cost adds current-turn spend, direct subagent overlay, optional daily budget progress, and a 7-day trend sparkbar; Subagents opens a worker details panel.
 
 <table><tr>
 <td><img src="docs/images/cost-panel.png" width="400" alt="The cost panel opened above the bottom row: ≈¥0.32 split into input, cache and output with tokens, amounts and shares"></td>
@@ -70,7 +70,7 @@ Details: [model seat quota rail](docs/features/model-quota-bar.md).
 
 ### 4 · Reload, restart and DSH update
 
-The power button in the sidebar footer hot-reloads plugin and config changes without interrupting sessions, and restarts the Host only when a change needs it, asking first while a session runs. Where DSH runs as a systemd user service from a user-writable global npm install (Linux, WSL), it also offers a full restart and, when a newer DSH is published, shows a green up-arrow for the update. The update stops the Host, installs the version, updates official `@deepseek-ai/dsh-*` profile plugins within their own ranges, starts and verifies it, and rolls back a version that cannot start. Windows and the desktop apps get the reload only. Details: [restart](docs/features/restart.md).
+The power button in the sidebar footer hot-reloads plugin and config changes without interrupting sessions, and restarts the Host only when a change needs it, asking first while a session runs. Where DSH runs as a systemd user service from a user-writable global npm install (Linux, WSL), it also offers a full restart and, when a newer DSH is published and compatible with the running Node.js (`engines.node`), shows a green up-arrow for the update. The update stops the Host, installs the version, updates official `@deepseek-ai/dsh-*` profile plugins within their own ranges, starts and verifies it, and rolls back a version that cannot start. Windows and the desktop apps get the reload only. Details: [restart](docs/features/restart.md).
 
 ### Plugin self-update
 
@@ -99,6 +99,8 @@ Open **DSH Web → Settings → Statusline**, or **Plugins → dsh-statusline-pl
 | `showCwd` | `true` | Repository path in the Git chip |
 | `gitCwd` | `''` | Fixed repository directory for every session; empty follows the session's working directory. While set, the chip no longer follows `working_directory` |
 | `showTps` | `true` | Streaming speed |
+| `dailyBudgetCny`, `dailyBudgetUsd` | `0`, `0` | Soft daily reference budget progress bars in the cost panel (80% warn, 100% over; `0` disables; never blocks requests) |
+| `showMcpAlert` | `true` | Zero-noise `MCP !N` badge shown only when configured MCP servers are unhealthy |
 | `componentOrder` | Git, context, TPS, cost, activity, tools | Bottom component order, including items other plugins add ([docs/extending](docs/extending/README.md)) |
 | `hiddenComponents` | `[]` | Ids of other plugins' bottom-row items that are switched off |
 | `showQuota`, `quotaAuto`, `quotaOnStep` | `true` | Header quotas, provider selection and shared step refresh |
@@ -117,11 +119,11 @@ Open **DSH Web → Settings → Statusline**, or **Plugins → dsh-statusline-pl
 | `codexAccount`, `antigravityAccount` | `''` | CPA account id to read that subscription from, instead of the account the tool logged in with. `''` follows the login file |
 | `apiKeyEnv` | `OPENCODE_GO_API_KEY` | Credential **reference** for the OpenCode Go usage endpoint, never a literal key |
 | `usageUrl` | `https://opencode.ai/zen/go/v1/usage` | Fixed official OpenCode Go usage endpoint (other URLs are rejected) |
-| `providers` | Built-in sources | Credential references, source switches, low-balance thresholds and endpoint overrides |
+| `providers` | Built-in sources | Credential references, source switches, low-balance thresholds and endpoint overrides (export/import sanitized JSON templates under **Sources**) |
 
 **Credentials.** Settings hold the names of environment variables, never keys, and keys stay on the Host. DeepSeek reuses `DEEPSEEK_API_KEY` for API-key models (`deepseek`, `deepseek-official`); Kimi uses `KIMI_API_KEY`; Z.ai and Zhipu use `ZAI_API_KEY` and `ZAI_CODING_CN_API_KEY`. Other sources use their existing Host credentials or account integrations.
 
-**Presets and reset.** Presets change bottom components only. Reset restores display, layout and refresh preferences, and keeps credential references, account files, repository paths and per-source switches.
+**Presets and reset.** Presets (`balanced`, `native` / `DSH 0.3+`, `minimal`, `activity`) change bottom components only. Reset restores display, layout, refresh, budget and alert preferences, and keeps credential references, account files, repository paths and per-source switches.
 
 ## Limits
 
@@ -136,13 +138,14 @@ Open **DSH Web → Settings → Statusline**, or **Plugins → dsh-statusline-pl
 ## Development
 
 ```sh
+npm run build:client         # concatenates src/client/* into lib/client.js
 npm run verify -- --files lib/client.js --ui responsive
 npm run verify -- --files lib/client.js --style-only --ui subagents
 npm run verify:all
 npm run screenshots          # regenerates docs/images from sample data
 ```
 
-Pass the files you changed. `--ui` picks a browser panel (`cost`, `subagents`, `chip`, `modelbar`, `restart`, `reset`, `responsive`, `auto`, `all`, or `none`), `--style-only` is for CSS-only edits, and `--plan` previews the selection. Run `verify:all` once at the end. `npm run check` and `npm test` are also available; `DSH_PACKAGE_DIR` selects an installed DSH runtime for integration tests.
+Client source lives in 11 ordered files under `src/client/*`; run `npm run build:client` after editing them (`npm run check` verifies `lib/client.js` matches). Pass the files you changed. `--ui` picks a browser panel (`cost`, `subagents`, `chip`, `modelbar`, `restart`, `reset`, `responsive`, `auto`, `all`, or `none`), `--style-only` is for CSS-only edits, and `--plan` previews the selection. Run `verify:all` once at the end. `npm run check` and `npm test` are also available; `DSH_PACKAGE_DIR` selects an installed DSH runtime for integration tests.
 
 ```sh
 npm run dev:runtime        # does the active profile HMR-watch this checkout's lib/?
@@ -179,7 +182,7 @@ dsh plugin --profile web add dsh-statusline-plus
 
 ### 功能
 
-**① 余额与额度。** 顶栏芯片支持 DeepSeek、Kimi Code、Z.ai／智谱、Claude、Antigravity（顶栏显示为 `Agy` 以节省空间）、Codex、OpenCode Go、OpenRouter，以及 Magpie 报告的其他订阅。默认只显示当前模型对应的来源，开启“显示全部订阅额度”可全部显示。点击芯片查看详情并手动刷新。Codex、Antigravity、Claude、Grok 全员重置额度时，芯片下方会滑出简短提醒。使用 DSH 登录账号（`deepseek-account`）的模型，通过宿主读取该账号的充值余额与赠送余额，不需要 API Key。
+**① 余额与额度。** 顶栏芯片支持 DeepSeek、Kimi Code、Z.ai／智谱、Claude、Antigravity（顶栏显示为 `Agy` 以节省空间）、Codex、OpenCode Go、OpenRouter，以及 Magpie 报告的其他订阅。默认只显示当前模型对应的来源，开启“显示全部订阅额度”可全部显示。点击芯片查看详情（含消耗节奏刻度线与预计耗尽时间 ETA）并手动刷新。出站额度请求支持 DSH HTTP 代理（`@deepseek-ai/dsh-http-proxy`，旧版宿主回退 `EnvHttpProxyAgent`，本地 Magpie 直连绕过代理）。Codex、Antigravity、Claude、Grok 全员重置额度时，芯片下方会滑出简短提醒；可选开启“后台标签页浏览器通知”。使用 DSH 登录账号（`deepseek-account`）的模型，通过宿主读取该账号的充值余额与赠送余额，不需要 API Key。
 
 <p><img src="docs/images/quota-panel.png" width="560" alt="DeepSeek 余额详情"></p>
 
@@ -187,7 +190,7 @@ dsh plugin --profile web add dsh-statusline-plus
 
 <p><img src="docs/images/peak-panel.png" width="560" alt="峰谷详情面板"></p>
 
-**③ 输入框下方的状态行。** 按你设定的顺序显示 Git 分支与改动、上下文用量、生成速度（TPS）、API 参考金额、直接子代理和正在运行的工具；金额与子代理可展开详情。窄屏时自动换行，也可开启“窄屏时隐藏底部状态行”（输入区域 ≤480px 时隐藏）。
+**③ 输入框下方的状态行。** 按你设定的顺序显示（新增“原生互补”`DSH 0.3+` 预设）Git 分支、Worktree 角标（`wt`）与改动、上下文用量、生成速度（TPS）、API 参考金额、直接子代理和正在运行的工具，并在有 MCP 服务异常时显示零干扰角标 `MCP !N`（正常时隐藏）。Git 可展开改动文件面板并手动刷新（非本地执行宿主显示 `⚙ <host>`）；金额面板新增本轮花费、直接子代理汇总、每日参考预算进度条与近 7 天花费趋势图；子代理可展开详情。窄屏时自动换行，也可开启“窄屏时隐藏底部状态行”（输入区域 ≤480px 时隐藏）。
 
 <table><tr>
 <td><img src="docs/images/cost-panel.png" width="400" alt="API 参考金额面板"></td>
@@ -198,13 +201,13 @@ dsh plugin --profile web add dsh-statusline-plus
 
 <p><img src="docs/images/model-quota-bar.png" width="420" alt="模型选择器中的额度条"></p>
 
-**④ 重新加载、重启与 DSH 更新。** 侧栏左下角的电源按钮先热重载插件与配置改动，会话不中断；只有改动必须重启时才重启宿主，有会话在运行时先询问。DSH 以 systemd 用户服务运行、且来自当前用户可写的 npm 全局安装（Linux、WSL）时，还提供“完全重启”；有新版 DSH 时按钮出现绿色上箭头，可一键更新：停服务、安装、在各自允许的范围内升级官方 `@deepseek-ai/dsh-*` 插件、启动并验证，新版本起不来会自动回滚。Windows 和桌面版只有热重载。
+**④ 重新加载、重启与 DSH 更新。** 侧栏左下角的电源按钮先热重载插件与配置改动，会话不中断；只有改动必须重启时才重启宿主，有会话在运行时先询问。DSH 以 systemd 用户服务运行、且来自当前用户可写的 npm 全局安装（Linux、WSL）时，还提供“完全重启”；有兼容当前 Node.js（`engines.node`）的新版 DSH 时按钮出现绿色上箭头，可一键更新：停服务、安装、在各自允许的范围内升级官方 `@deepseek-ai/dsh-*` 插件、启动并验证，新版本起不来会自动回滚。Windows 和桌面版只有热重载。
 
 **插件自更新。** npm 上有新版本时，设置页右上角出现更新按钮；点一次即用宿主自带的 `dsh plugin add`（其次 `pnpm`）原地安装，HMR 换入后刷新页面即可。`link:` 安装的本地副本不显示。
 
 ### 设置
 
-打开 **DSH 网页端 → 设置 → 状态栏**，或 **Plugins → dsh-statusline-plus**；两处展示同一份选项并保持同步。调整显示、排序、预设、顶栏额度、账号来源及缓存；截图与完整选项表见上文 [Settings](#settings)。设置里只填写凭据引用（环境变量名），密钥只在宿主侧解析。DeepSeek 有两种计费方式：`deepseek`／`deepseek-official` 使用 `DEEPSEEK_API_KEY` 查询按量余额；`deepseek-account` 读取登录账号余额，不需要 API Key。预设只改底部组件；恢复默认会保留凭据引用、账号、仓库路径和各来源开关。
+打开 **DSH 网页端 → 设置 → 状态栏**，或 **Plugins → dsh-statusline-plus**；两处展示同一份选项并保持同步。调整显示、排序、预设（含“原生互补”`DSH 0.3+`）、费用与告警（每日预算、MCP 异常角标、后台标签页通知）、顶栏额度、账号来源（支持自定义来源脱敏 JSON 模板导出／导入）及缓存；截图与完整选项表见上文 [Settings](#settings)。设置里只填写凭据引用（环境变量名），密钥只在宿主侧解析。DeepSeek 有两种计费方式：`deepseek`／`deepseek-official` 使用 `DEEPSEEK_API_KEY` 查询按量余额；`deepseek-account` 读取登录账号余额，不需要 API Key。预设只改底部组件；恢复默认会保留凭据引用、账号、仓库路径和各来源开关。
 
 ### 说明
 

@@ -194,9 +194,11 @@ cannot disagree with the chip about it.
   the panel adds "（estimated）", without naming the source.
 - **Placement follows events.** Measured on open, then on a `ResizeObserver` of the chip
   and its header, window resize, scroll, and chip announcements. Never per frame.
-- **Time.** It stays `resetAlertSeconds` (5). Hover or focus holds it, and leaving resumes
-  the remaining time. While held, a pointer move outside it or the window losing focus also
-  resumes it, because `pointerleave` does not fire when the pointer leaves the window.
+- **Time.** It stays `resetAlertSeconds` (5). Hover or focus holds it (`data-paused="true"`
+  draws a subtle inset ring with no layout shift), and leaving resumes the remaining time.
+  Pressing `Escape` while focused inside retracts the drawer. While held, a pointer move
+  outside it or the window losing focus also resumes it, because `pointerleave` does not
+  fire when the pointer leaves the window.
 - **One instance.** It is mounted in the sidebar footer and in every session header; only
   the oldest live mount polls and renders. Panels read the same list.
 - **Links.** Only `https://aihot.news/…` (source) and `https://x.com/…` or

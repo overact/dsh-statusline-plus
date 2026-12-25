@@ -1,14 +1,16 @@
 # Git chip
 
 Shows the repository path, branch, ahead/behind, staged, unstaged, untracked and conflict
-counts, and added/deleted lines for the session's workspace, locally or over SSH.
+counts, linked worktree badge, and added/deleted lines for the session's workspace, locally
+or over SSH. Clicking opens a changed-files popover with a manual Refresh button.
 
 ## Code
 
-`GitLine`, `GIT_ERROR_TEXT`, `gitErrorVisible` and the refresh logic in `LiveStatusPanel`
-(`lib/client.js`); `fetchGitStatus`, `resolveGitRepo`, `gitFailureCode`, `readGitStatus`,
-`parseGitStatusV2`, `parseNumstat`, `createGitLookups` (`lib/git-status.js`); the `git` route
-and `GIT_ERRORS` (`lib/index.js`).
+`GitLine`, `GIT_ERROR_TEXT`, `GIT_BADGE_TEXT`, `gitErrorVisible`, `unwrapWorkspacePath` and
+the refresh logic in `LiveStatusPanel` (`lib/client.js` / `src/client/80-bottom-bar.js`);
+`fetchGitStatus`, `resolveGitRepo`, `gitFailureCode`, `readGitStatus`, `parseGitStatusV2`,
+`parseNumstat`, `createGitLookups` (`lib/git-status.js`); the `git` route and `GIT_ERRORS`
+(`lib/index.js`).
 
 Settings: `showGit`, `showCwd`, `gitCwd`.
 
@@ -16,9 +18,18 @@ Settings: `showGit`, `showCwd`, `gitCwd`.
 
 `gitCwd` if set, then the session's current working directory (the Host's
 `workingDirectory` projection, which follows the `working_directory` tool), then the session
-summary's `cwd`, then the workspace containing the session. The current directory is
-authoritative: the plugin never infers a repository from history. On a Host without the
-`workingDirectory` projection the summary's original `cwd` is used.
+summary's `cwd`, then the workspace containing the session (multi-directory values are
+unwrapped via `unwrapWorkspacePath`). The current directory is authoritative: the plugin
+never infers a repository from history. On a Host without the `workingDirectory` projection
+the summary's original `cwd` is used.
+
+- **Non-local execution host guard.** When the `workingDirectoryHost` projection reports a
+  non-local host id and `gitCwd` is not set, local `git` refreshes are skipped and the chip
+  shows a muted `⚙ <host>` indicator instead of probing a local path that belongs to another
+  execution host.
+- **Linked worktree badge.** From `forgeWorktree` (preferred when `linked === true`) or the
+  `worktree` projection matching the current repo/cwd, the chip adds a `wt` badge and the
+  popover shows its short base commit (7 characters).
 
 `gitCwd` is a plugin-wide override, not a per-session one: while it is set, every session's
 chip is pinned to that directory and no longer follows `working_directory` changes. Leave it
@@ -38,7 +49,8 @@ with `⎇`. The path's full value remains in its tooltip.
 ## When it refreshes
 
 There is no polling. It refreshes on mount, on a change of session or directory, when a step
-ends (`sessionStats.steps` rises), when the page regains visibility or focus, and on click.
+ends (`sessionStats.steps` rises), when the page regains visibility or focus, when opening
+the popover, and on the popover's Refresh button.
 The one automatic retry is after a slow answer; see **Errors**. Requests for one session and
 directory merge, and at most one runs per second; a trailing refresh runs after the current
 one. A refresh keeps what is on screen until its answer arrives, so a retry cannot make the
@@ -46,6 +58,18 @@ chip blink. Only a click dims the chip while its request runs; a refresh that fo
 activity keeps it at full strength, so an agent turn cannot make it flicker. A directory
 that is momentarily unresolved (a session-list or workspace refresh) keeps the last answer
 for that session instead of blanking the chip.
+
+## Changed-files popover
+
+Clicking a healthy Git chip opens `.slp-git-panel` (and triggers a fresh read):
+
+- Header with branch (plus `wt` badge when linked) and a manual **Refresh** button.
+- Repository location (or `host:root` for SSH), optional 7-character worktree base commit,
+  and `+added / -deleted` line totals.
+- Changed-file list built from `fileEntries` (up to 50 entries, falling back to `files`),
+  each tagged with a badge from `GIT_BADGE_TEXT`: `S` (`staged`), `M` (`unstaged`), `SM`
+  (`both`), `?` (`untracked`), or `!` (`conflict`). Shows "Working tree clean" when empty
+  (unless untracked output overflowed).
 
 **First appearance.** On a fresh session the chip stays out of the row until the first
 message settles, so it appears together with context and cost instead of sitting alone while
@@ -93,8 +117,9 @@ a cached one waits for the TTL or a manual refresh.
 ## Errors
 
 Being outside a repository is normal, so the chip stays hidden. A repository Git cannot read
-shows `⎇ ?`, muted, with the reason in its tooltip. Clicking it retries. If earlier data
-exists, that data stays with a `!` whose tooltip names the reason.
+shows `⎇ ?`, muted, with the reason in its tooltip; clicking it retries directly without
+opening the popover. If earlier data exists, that data stays with a `!` whose tooltip names
+the reason.
 
 | Situation | Route result | Chip with no earlier data |
 | --- | --- | --- |

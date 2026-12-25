@@ -21,8 +21,12 @@ projections. The browser half (`lib/client.js`) is loaded through `dsh.client` i
 | Reload / restart, DSH update | `restart.js`, `host-update.js`, `host-update-runner.js` |
 | Shared | `request-pool.js`, `http-route.js`, `ttl-map.js`, `json-store.js`, `cached-refresh.js` |
 
-`lib/client.js` is a single large file. Find a component by searching for its name; the
-feature pages name the ones they own.
+`src/client/*` holds 11 ordered part files (`00-dock-layout.js` through `90-settings.js`).
+`scripts/build-client.mjs` (`npm run build:client`) concatenates them in order inside the
+module-loader wrapper to produce the shipped `lib/client.js`; `npm run check` runs
+`scripts/build-client.mjs --check` to keep the built bundle in sync. Find a component by
+searching `src/client/` (or `lib/client.js`) for its name; the feature pages name the ones
+they own.
 
 Two tables are the single source for the data that used to be copied around:
 `SUBSCRIPTIONS` in `lib/client.js` (labels, tint, settings switch, model/provider
@@ -73,7 +77,8 @@ All live under `/statusline/api/`.
 | `restart` | GET, POST | Reload/restart capability and progress; start one |
 | `wire` | GET | The host/client contract number (constant, no I/O) |
 | `provider-defaults` | POST | A route's connection, read from DSH's own model settings |
-| `today-spend` | GET | Today's cross-session spend (async corpus walk, per-session cache, single-flight 60 s TTL) |
+| `today-spend` | GET | Today's cross-session spend (async corpus walk, per-session cache, single-flight 60 s TTL); optional `?days=1..7` adds `history[]` oldest→today while top-level figures remain today's |
+| `mcp-status` | GET | Sanitized unhealthy configured MCP servers from `ctx.mcpManager` (name, state, reason; never `lastError`, URLs, stacks or credentials) |
 
 `session-model` is the only route that decodes a session log, and it does so off the
 event loop: `findSessionLogAsync` / `selectSessionLogAsync` locate the log with
@@ -111,6 +116,13 @@ Every quota source makes its request through `fetchQuotaJson` (`quota-http.js`):
 deadline joined with the caller's signal, the logged fetch, and a bounded JSON read that
 always reads or releases the body. A new source uses it instead of its own fetch.
 
+Outbound quota fetches select their dispatcher via `selectQuotaDispatcher` in
+`lib/quota-transport.js`: loopback hosts (e.g. local Magpie) always bypass proxies;
+otherwise it defers to the Host's `@deepseek-ai/dsh-http-proxy` `proxyRouteFor(parsed)`
+(DSH 0.3.0+), falling back on older Hosts to one lazily created `EnvHttpProxyAgent` when
+`http_proxy`/`https_proxy` is set, and finally to the plugin-owned direct dispatcher.
+The Host's shared dispatcher is never destroyed on plugin unload.
+
 ## Request pools
 
 `RequestPool` shares in-flight requests, caches results, and aborts a request only when
@@ -130,11 +142,12 @@ client's `requestConfigKey` in `useQuotaResource` if it is a quota setting.
 
 ## Session projections
 
-`statuslineMetrics` (`session-metrics.js`), `statuslineToolActivity`
-(`tool-activity.js`) and `statuslineSubagents` (`subagent-activity.js`) are folds over
-session events, checkpointed natively by the Host. All three set `wire.summary: false`
-(they are read only for the open session, not sidebar list rows) and cache `state.view`
-so `Object.is` suppresses redundant wire frames.
+`statuslineMetrics` (`session-metrics.js`, `stateVersion` 19, exposing both `current` turn
+and `session` aggregates), `statuslineToolActivity` (`tool-activity.js`) and
+`statuslineSubagents` (`subagent-activity.js`) are folds over session events, checkpointed
+natively by the Host. All three set `wire.summary: false` (they are read only for the open
+session, not sidebar list rows) and cache `state.view` so `Object.is` suppresses redundant
+wire frames.
 
 - Changing what a fold computes or its state shape requires a `stateVersion` bump, or old
   checkpoints keep the old result. For `statuslineMetrics`, see
@@ -174,8 +187,19 @@ Code against both sides of a known boundary.
   shapes through `hostDock`.
 - **Session reads and agent counts.** `readLiveSessionModel` reads `session.snapshotEvents()`
   when present and falls back to `session.readEvents(from)` (DSH 0.3.0 `SessionData`).
+  `readSessionModel` (`lib/session-log.js`) falls back to `sessionQuery.readSession` when a
+  disk log is missing (SQLite-persisted sessions), and `todaySpend` (`lib/today-spend.js`)
+  supplements its disk scan with `sessionQuery.filterSessions([])` while skipping untouched
+  disk-backed JSONL sessions via `knownDiskIds`.
   `activeSessionCount` (`lib/restart.js`) prefers `agents.roots()` and, when falling back
   to `agents.list()`, excludes child/subagent sessions (`parentSession`).
+- **DSH 0.3 workspace projections.** The bottom row reads `workingDirectoryHost` (skipping
+  local `git` on non-local execution hosts unless `gitCwd` overrides), `worktree` /
+  `forgeWorktree` (linked worktree badge), and unwraps multi-directory workspace values via
+  `unwrapWorkspacePath`.
+- **DSH 0.4.0-alpha.1 forward checklist.** Verify Cordis 4.2.2 hook/effect scoping,
+  auxiliary model routing impact on `modelSelection` / `session-model`, and the dual-column
+  plugin configuration page layout alongside `plugins.bundle.config`.
 - **Test versions.** `package.json` pins an older DSH devDependency than a developer's
   local `node_modules` may hold, and CI installs without a lockfile. A suite can pass
   locally and fail on the tag, so run the fresh-install check in
@@ -195,11 +219,10 @@ Code against both sides of a known boundary.
 
 ## Lifecycle
 
-Harness HMR can reload the plugin repeatedly. Release every route, listener, pool, cache
-(`todaySessionCache`) and projection through `ctx.effect` or the `disposers` list so no
-handler is duplicated; if registering a later projection in `apply()` throws, the already
-registered ones are rolled back immediately. Before advising a Host restart, run
-`npm run dev:runtime`.
+Harness HMR can reload the plugin repeatedly. Release every route, listener, pool, cache (`todaySpendRefreshes`, `todaySessionCache`) and
+projection through `ctx.effect` or the `disposers` list so no handler is duplicated; if
+registering a later projection in `apply()` throws, the already registered ones are rolled
+back immediately. Before advising a Host restart, run `npm run dev:runtime`.
 
 `SLP_TEST=1` exposes only the index-local `hotApplyUpdate` as `__test`; other tests
 import module internals through `tests/test-api.js` instead of a real Host, except the

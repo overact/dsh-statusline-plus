@@ -18,15 +18,17 @@ check is skipped in the embedded copy. The plugin manager also gives the bundle'
 Configure control because the `settings.section` entry's module matches the row; that row
 page renders the full `SettingsPage` through `settings.section.view`.
 
-`SettingsPage`, `useSettingsForm`, `apiSetConfig`, `apiResetConfig`, `useConfigSnapshot`, `RESET_KEYS` in
-`lib/client.js`; `DEFAULT_CONFIG`, `sanitizeConfig`, `SettingsSchema`, `rawConfigProblems`,
-`assertRawConfig` in `lib/config.js`; the `internal/config` and `settings/document-updated`
-listeners in `lib/index.js`.
+`SettingsPage`, `useSettingsForm`, `apiSetConfig`, `apiResetConfig`, `useConfigSnapshot`,
+`RESET_KEYS`, `exportProviderTemplates`, `importProviderTemplates` in `lib/client.js`
+(`src/client/90-settings.js`); `DEFAULT_CONFIG`, `sanitizeConfig`, `SettingsSchema`,
+`rawConfigProblems`, `assertRawConfig` in `lib/config.js`; the `internal/config` and
+`settings/document-updated` listeners in `lib/index.js`.
 
 ## Sections
 
-Display (layout editor), Header, Workspace, Sources (a card per quota source, with its pin)
-and Advanced.
+Display (layout editor, including the `DSH 0.3+` / `native` preset), Header, Restart,
+Workspace, **Budget & alerts** (`dailyBudgetCny`, `dailyBudgetUsd`, `showMcpAlert`), Sources (a card per quota source, with its pin, the Claude macOS
+Keychain note, and custom provider JSON template export/import) and Advanced.
 
 ## Saving
 
@@ -36,12 +38,16 @@ rejected snapshot keys from `dirtyPatch` (provided the user has not edited them 
 while keeping the error banner visible, so one invalid field cannot poison subsequent edits
 to unrelated settings. `test()` merges any pending `dirtyPatch` over the saved config
 response so edits typed mid-save are not lost, and `patchProvider` patches against
-`formRef.current.providers` by `p.id`. Reset is two steps: the first click arms it for 4 s.
+`formRef.current.providers` by `p.id`. Reset is two steps: the first click arms it for 4 s with a tinted danger button and a
+shrinking bottom countdown bar (`data-armed="true"`, disabled under
+`prefers-reduced-motion`); while the unset request is in flight the button is disabled
+(`aria-busy="true"`) to block duplicate clicks.
 
-Reset covers display, layout and refresh preferences. It deliberately keeps credential
-references, account files, repository paths and per-source switches, so `RESET_KEYS` is an
-explicit list. It unsets the keys and lets the Host schema supply defaults, so no default is
-duplicated in the browser.
+Reset covers display, layout, refresh, budget and alert preferences (`dailyBudgetCny`,
+`dailyBudgetUsd`, `showMcpAlert` are in `RESET_KEYS`). It
+deliberately keeps credential references, account files, repository paths and per-source
+switches, so `RESET_KEYS` is an explicit list. It unsets the keys and lets the Host schema
+supply defaults, so no default is duplicated in the browser.
 
 ## Two kinds of validation
 
@@ -104,6 +110,20 @@ The button only fills the provider card's `apiKeyEnv` field (provider endpoints 
 per preset). In-flight requests are aborted if the Settings page unmounts. Nothing is
 written to the profile, and the user still saves. `lib/provider-defaults.js` is pure; the
 route is a thin wrapper around it.
+
+## Provider JSON templates
+
+Under **Sources**, `exportProviderTemplates` copies a sanitized JSON array of configured
+`providers[]` entries (allowlisted fields and `apiKeyEnv` references only, never keys), and
+`importProviderTemplates` validates and merges pasted JSON (1–16 objects, rejecting
+prototype-pollution ids, enforcing `CRED_NAME_RE` credential references and
+`isSafeProviderEndpointUrl` public HTTPS checks, updating matching `id`s and appending new
+ones up to the 16-provider cap).
+
+## Notes
+
+- **Claude on macOS.** The Claude source card notes that Claude Code stores its login in the
+  macOS Keychain rather than `.credentials.json`, so macOS users need Magpie or CPA.
 
 ## Tests
 

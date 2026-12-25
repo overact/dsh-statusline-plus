@@ -11,7 +11,8 @@ in this folder.
 | Mount and narrow check | `StatusPanel` |
 | Row, Git refresh | `LiveStatusPanel` |
 | Component list and order | `COMPONENTS`, `componentOrder`, `dockComponents` |
-| Presets | `layoutPreset`, `matchingPreset` |
+| Presets | `layoutPreset`, `matchingPreset` (`balanced`, `native`, `minimal`, `activity`) |
+| Zero-noise MCP alert | `McpAlertRow` (rendered outside `COMPONENT_ORDER`) |
 | Settings editor | `LayoutEditor`, `LayoutPreview` |
 | Drag in the live row | `useDockDrag`, `dockDropTarget`, `.slp-dock-item` |
 | Wrap markers | `useWrapMarkers` |
@@ -132,8 +133,15 @@ Settings: `componentOrder`, `hideBottomOnNarrow`, and each component's `show*` s
   renders that order, so nothing jumps. A refused write restores the saved order. The
   settings list follows through the same config. Empty items are `display:none`, and
   `useWrapMarkers` skips them; separators hide while dragging.
-- **Presets** change only bottom components: `balanced`, `minimal` and `activity`. Any
-  other combination reads as `custom`.
+- **Zero-noise MCP alert.** `McpAlertRow` sits in the row outside `COMPONENT_ORDER` (not
+  draggable and not part of layout presets). When `enabled` and `showMcpAlert` are true and
+  the page is visible, it polls `GET /statusline/api/mcp-status` on mount, on window focus,
+  and every 60 s. It renders nothing when disabled, unsupported, healthy, or on transient
+  fetch errors; when one or more configured MCP servers are unhealthy it shows `MCP !N`,
+  opening a popover listing sanitized server names, states, reasons and a Refresh button.
+- **Presets** change only bottom components: `balanced`, `native` (`DSH 0.3+`
+  complementary: `showGit`, `showCost`, `showTps`, `showActivity` on; `showContext`,
+  `showTools` off), `minimal` and `activity`. Any other combination reads as `custom`.
 
 ## Preview
 

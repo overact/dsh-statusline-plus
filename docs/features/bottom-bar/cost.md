@@ -13,8 +13,9 @@ any wording.
 `createSessionMetricsProjection`, `quoteUsage` in
 `lib/session-metrics.js`; `loadPricingCatalog`, `pricingModelId`, `pricingModelIdentity`,
 `pricingModelAlias`, `quoteCatalogUsage`, `FALLBACK` and `REFERENCE_PROVIDER` in
-`lib/model-pricing.js`; `CostRow`, `estimateCost`,
-`costPerHour`, `costReasons`, `costBreakdownTables` in `lib/client.js`. Setting: `showCost`.
+`lib/model-pricing.js`; `CostRow`, `subagentCostSummary`, `budgetProgress`, `estimateCost`,
+`costPerHour`, `costReasons`, `costBreakdownTables` in `lib/client.js`
+(`src/client/80-bottom-bar.js`). Settings: `showCost`, `dailyBudgetCny`, `dailyBudgetUsd`.
 
 ## How a price is chosen
 
@@ -96,8 +97,16 @@ Only this session's own requests count: no child sessions, no inherited fork his
 - **One ladder, labelled.** Every quote names its `source` (`official`, `openrouter`,
   `fallback`, `fallback-reference`) and its `vendor` (the model owner, not the channel), the
   fold counts both separately, and the panel's priced count lists the vendors in parentheses
-  while the ⓘ details keep the per-source lines. Amounts from different sources are never
-  merged into one "official" figure.
+  while the ⓘ details keep the per-source lines. `vendorNames` maps `openai`, `anthropic`,
+  `google`, `zai`, `moonshotai`, `deepseek`, `xai`, `mistral`, `qwen`, `minimax`, `xiaomi`,
+  `meta`, `ant-ling` and `openrouter`. Amounts from different sources are never merged into
+  one "official" figure.
+- **Current turn & direct subagents.** `statuslineMetrics` (`stateVersion` 19) exposes a
+  `current` turn aggregate alongside `session`, shown inside the cost panel when the current
+  turn has priced messages. `subagentCostSummary` also reads direct children from
+  `subagentCatalog` and `projectionsBySession[id].values.statuslineMetrics.session` to show
+  an overlay line (`+ N subagents ... (total ...)`), keeping the primary session total
+  separate.
 - **No cache-write guess.** The DeepSeek card has no cache-creation rate, so a request with
   cache writes stays unpriced rather than being priced as a read.
 - **Coverage start.** `RATES` applies from `PRICING_AS_OF`, a verified snapshot date rather
@@ -129,14 +138,18 @@ the same projection: it keeps no day bucket, and adding one would invalidate eve
 stored row on the next start.
 
 So the Host answers it separately, in `lib/today-spend.js`, through
-`GET /statusline/api/today-spend`:
+`GET /statusline/api/today-spend` (with optional `?days=1..7`):
 
-- Only logs touched since local midnight are read. A session's log is append-only, so a
-  file untouched today holds no event from today. The corpus here has a few such files,
-  not a thousand. A file that *was* touched today still holds every earlier day, so the
-  filter is applied twice: the file by mtime, and each event by its own timestamp. A
-  session that ran past midnight must not carry yesterday's spend into today — that was
-  a real defect, worth $3.35 against $2.26 on one machine.
+- Only logs touched since local midnight (or the start of the `days` window) are read. A
+  session's log is append-only, so a file untouched inside the window holds no event from
+  it. The corpus here has a few such files, not a thousand. A file that *was* touched still
+  holds every earlier day, so the filter is applied twice: the file by mtime, and each event
+  by its own timestamp. A session that ran past midnight must not carry yesterday's spend
+  into today — that was a real defect, worth $3.35 against $2.26 on one machine.
+- When `sessionQuery.filterSessions` is available (SQLite / live-only persistence),
+  `todaySpend` supplements its disk scan with returned sessions while skipping untouched
+  disk-backed JSONL sessions via `knownDiskIds` (collected during the same directory scan
+  with zero extra syscalls).
 - The route scan still walks the whole log even though billing starts at midnight: a
   `request/header` older than the window still describes the first request after it, and
   a retry before midnight must not become "unpriced" because its header fell outside.
@@ -171,8 +184,16 @@ that sentence is worth. `data-complete="false"` marks the incomplete case for te
   inside that panel, and a refresh walks the session corpus and replays the touched logs,
   so a poll that runs with the panel shut spends that work on a line nobody can read. The
   effect is gated on the panel's own open state and on `usePageVisible`; opening the panel
-  asks immediately, closing it clears the interval. It used to poll every 60 s from mount
-  for the whole life of the page, including empty sessions and background tabs.
+  asks immediately for `GET /statusline/api/today-spend?days=7`, and closing it clears the
+  interval. It used to poll every 60 s from mount for the whole life of the page, including
+  empty sessions and background tabs.
+- **7-day trend sparkbar.** When `days=2..7` is passed, the response adds `history[]`
+  (`{ date, cnyUnits, usdUnits, counted }`) ordered oldest to today while top-level
+  figures remain today's. The panel draws a compact bar sparkline (`.slp-cost-spark`) when
+  at least two days exist and any day has non-zero spend, highlighting today's bar.
+- **Daily budget soft indicator.** `dailyBudgetCny` and `dailyBudgetUsd` (`0` = disabled)
+  drive `budgetProgress` progress bars inside the panel, flagging `warn` at `>= 80%` and
+  `over` at `>= 100%`. Budgets are soft visual indicators only and never block requests.
 - The day boundary is the local midnight of the machine running the Host, which is the
   same machine as the browser for every supported setup.
 

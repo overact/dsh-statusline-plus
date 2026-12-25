@@ -55,6 +55,37 @@ Rules:
 - macOS keeps the Claude Code login in the Keychain, and the Antigravity CLI may use
   the system keyring. Those are not read, so such users need Magpie or CPA.
 
+## Transport and proxy support
+
+Outbound quota requests go through `fetchQuotaJson` (`lib/quota-http.js`), which asks
+`selectQuotaDispatcher` (`lib/quota-transport.js`) for the undici dispatcher per URL:
+
+1. **Loopback bypass:** `localhost`, `*.localhost`, `127.0.0.0/8`, `::1`, `::`, `0.0.0.0`
+   and IPv4-mapped loopback hosts always bypass proxies so local Magpie reads are never
+   hijacked by proxy settings.
+2. **Host proxy routing (DSH 0.3.0+):** delegates to `@deepseek-ai/dsh-http-proxy`
+   `proxyRouteFor(parsed)` when available; uses `route.dispatcher` when `route.proxied` is
+   `true` without destroying the Host's shared dispatcher on unload.
+3. **Older DSH fallback:** when `proxyRouteFor` is absent and `http_proxy`/`https_proxy`
+   is set, lazily creates one plugin-scoped `EnvHttpProxyAgent` with loopback addresses
+   merged into `noProxy`.
+4. **Direct:** uses the plugin's own undici `Agent` (5 s connect attempt window, 15 s
+   connect timeout), leaving Node and Host network defaults unchanged.
+
+## Custom provider template export/import
+
+Settings (`src/client/90-settings.js`) can export and import declarative `providers[]`
+templates as JSON (`exportProviderTemplates`, `importProviderTemplates`):
+
+- Export projects only allowlisted fields (`id`, `label`, `style`, `apiKeyEnv`, `enabled`,
+  `onTurn`, optional `redBelow`, `match`, `endpoints`), never keys or runtime state.
+- Import accepts 1–16 provider objects, rejects prototype-pollution ids, enforces
+  credential-reference names (`apiKeyEnv` matching `CRED_NAME_RE`), and applies the same
+  public HTTPS SSRF checks as the Host (`isSafeProviderEndpointUrl`: HTTPS only, no
+  userinfo/hash, blocks loopback, private, link-local, `.local`/`.internal`, and
+  IPv4-mapped/translated internal IPv6).
+- Existing entries are updated by `id`; new entries append up to the 16-provider cap.
+
 Shape sources: durandom/token-burn and steipete/CodexBar (Claude), raycast/extensions
 `agent-usage` (Antigravity token file).
 
@@ -84,6 +115,8 @@ Shape sources: durandom/token-burn and steipete/CodexBar (Claude), raycast/exten
   `utilization` (already 0–100, used) and `resets_at`. A null bucket is absent, not 0%.
 - A plain `anthropic` billing provider is usually an API key, so it does not select
   this chip; `claude/` model namespaces and `claude*` providers do.
+- On macOS, Claude Code stores its login in the Keychain rather than `.credentials.json`,
+  so macOS users need Magpie or CPA (also noted in the Claude source card in Settings).
 
 ## Antigravity (CPA accounts and the official login)
 

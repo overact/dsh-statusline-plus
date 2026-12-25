@@ -9,24 +9,24 @@ record what they cannot show, so correct a page in the same change when it goes 
 
 | You are changing | Read |
 | --- | --- |
-| Module boundaries, routes, pools, Host compatibility | [architecture.md](architecture.md) |
-| Which quota chip appears, refresh, retries, error text | [features/quota/README.md](features/quota/README.md) |
+| Module boundaries, `src/client/*` build, routes, proxy transport, pools, Host compatibility | [architecture.md](architecture.md) |
+| Which quota chip appears, time/pace markers & ETA, refresh, retries, error text | [features/quota/README.md](features/quota/README.md) |
 | The quota rail on the model button and in the model picker | [features/model-quota-bar.md](features/model-quota-bar.md) |
-| A quota source, its endpoint, parser or reading order | [features/quota/sources.md](features/quota/sources.md) |
+| A quota source, endpoint, HTTP proxy support, template export/import, reading order | [features/quota/sources.md](features/quota/sources.md) |
 | DeepSeek peak status, countdown, holiday calendar | [features/peak-hours.md](features/peak-hours.md) |
 | Subscription reset notices (AIHOT feed, toast) | [features/reset-alerts.md](features/reset-alerts.md) |
-| Bottom row order, wrapping, presets, preview | [features/bottom-bar/README.md](features/bottom-bar/README.md) |
+| Bottom row order, wrapping, presets (`native` / `DSH 0.3+`), zero-noise MCP alert, preview | [features/bottom-bar/README.md](features/bottom-bar/README.md) |
 | The `statusline-plus.dock.item` slot other plugins register into | [extending/README.md](extending/README.md) |
-| Git chip | [features/bottom-bar/git.md](features/bottom-bar/git.md) |
+| Git chip, worktree badge, exec-host guard, changed-files popover | [features/bottom-bar/git.md](features/bottom-bar/git.md) |
 | Context chip | [features/bottom-bar/context.md](features/bottom-bar/context.md) |
 | TPS | [features/bottom-bar/tps.md](features/bottom-bar/tps.md) |
-| Cost estimate, rate cards | [features/bottom-bar/cost.md](features/bottom-bar/cost.md) |
+| Cost estimate, current turn, subagent overlay, daily budget, 7-day trend, rate cards | [features/bottom-bar/cost.md](features/bottom-bar/cost.md) |
 | Subagent and tool activity | [features/bottom-bar/activity.md](features/bottom-bar/activity.md) |
-| Settings form (Settings and Plugins pages), saving, validation, reset | [features/settings.md](features/settings.md) |
+| Settings form (Budget & alerts, provider templates, Settings and Plugins pages), saving, validation, reset | [features/settings.md](features/settings.md) |
 | The health banner: wire mismatch, a slot entry that threw | [features/health.md](features/health.md) |
 | UI language, locale dictionaries, live switch | [features/i18n.md](features/i18n.md) |
 | Update button, in-place install, hot swap of both halves | [features/self-update.md](features/self-update.md) |
-| Reload, restart and DSH update button | [features/restart.md](features/restart.md) |
+| Reload, restart and DSH update button (`engines.node` guard, dynamic `bin`) | [features/restart.md](features/restart.md) |
 | Publishing a version | [development/releasing.md](development/releasing.md) |
 
 ## Layout

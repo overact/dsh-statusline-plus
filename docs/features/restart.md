@@ -12,8 +12,8 @@ plugin.
 | Area | Symbols |
 | --- | --- |
 | Reload and restart | `createRestartController`, `reconcileProfile`, `planAfterReload`, `activeSessionCount`, `restartUnit`, `systemdUnitOf` in `lib/restart.js` |
-| DSH update check and start | `createHostUpdater`, `resolveHostInstall`, `fetchDistTag`, `systemdRunAvailable` in `lib/host-update.js`; `hostPackageDir` in `lib/update.js` |
-| Out-of-process update | `runHostUpdate` in `lib/host-update-runner.js` |
+| DSH update check and start | `createHostUpdater`, `resolveHostInstall`, `fetchDistTag`, `fetchVersionManifest`, `systemdRunAvailable` in `lib/host-update.js`; `enginesAllow`, `hostPackageDir` in `lib/update.js` |
+| Out-of-process update | `runHostUpdate`, `dshBinPath` in `lib/host-update-runner.js` |
 | Route | `restart` route, `hostReady`, `hostUpdater`, `profileContext` in `lib/index.js` |
 | Page | `RestartFooterButton`, `useRestartCaps`, `openRestartDialog`, `runRestart`, `restartStep`, `restartProgressSteps`, `updateRestartProgress`, `restartPollDelay`, `RESTART_STEPS`, `RESTART_PHASES`, `RESTART_ERRORS` in `lib/client.js` |
 
@@ -77,6 +77,9 @@ caught on `window` in the capture phase, because the Host binds Esc to stopping 
 Above the buttons:
 
 - with an update, a line naming the target and the running version;
+- when a newer DSH requires a newer Node.js runtime (`nodeIncompatible === true`), a
+  `.slp-rs-node-warn` note naming the target, `requiredNode` and `currentNode`, while the
+  update button stays hidden;
 - where a full restart is possible and a session is running or the count is unknown, a
   warning that the restart interrupts those turns.
 
@@ -84,10 +87,15 @@ The footer button is a direct `<button>` with a direct `<svg>` power icon. A gen
 footer-action normaliser such as `dsh-ui-tweaks` forces that button's colour to the grey
 label token, so the update marker cannot use `currentColor`. It is a child
 `.slp-rs-update-badge` with its own success colour and a small up arrow; the grey power
-icon stays untouched. While a flow runs the power icon breathes with a strong
+icon stays untouched. Opening the dialog probes `restart?update=1` with an 8 s timeout
+(`RS_PROBE_TIMEOUT_MS`) and immediately sets `aria-busy="true"` (pulse + progress cursor)
+so a slow network never wedges the button. When an update is available, the ring and arrow
+badge play 3 synchronized 1.8 s pulses on arrival and then settle cleanly, with a small
+hover nudge on the arrow. While a flow runs the power icon breathes with a strong
 opacity/scale pulse (opacity .25 and scale .82 at the trough, 1.05 s per cycle); it never
-rotates (only the progress-step spinner rotates). The badge, ring and busy pulse stop
-animating under `prefers-reduced-motion`.
+rotates (only the progress-step spinner rotates). The dialog and toast animate in with
+`slp-pop` (180 ms), and primary/danger/update dialog actions define explicit hover fills.
+All `.slp-rs-*` animations and transitions stop under `prefers-reduced-motion`.
 
 Choosing Update DSH replaces the confirmation dialog with a modal progress panel, whose
 first active step is already the stop (the request is accepted before the service goes
@@ -127,7 +135,13 @@ Offered only when all of these hold:
 - `systemd-run` is available.
 
 The availability read is a single ~70-byte registry dist-tags document, on each page load,
-at most once every ten minutes; a failure is retried after one.
+at most once every ten minutes; a failure is retried after one. When a newer version is
+found, `createHostUpdater` also fetches that version's manifest via `fetchVersionManifest`
+(keeping only `version` and `engines`) and checks `engines.node` against the running Node
+version using `enginesAllow` (supporting `||`, `^`, `~`, comparators and conjunctions). If
+incompatible, status reports `available: false`, `nodeIncompatible: true`, `requiredNode`
+and `currentNode`, and `start()` refuses with `error: 'node-incompatible'`. A failed
+manifest fetch is non-fatal and keeps the update offered.
 
 **A page's offer goes stale.** The footer button reads the offer once, at mount. After an
 update, other tabs and devices still show the badge for a version that is now installed,
@@ -156,11 +170,12 @@ The update itself:
    (`--prefix` is the global prefix that owns `npm root -g`, not the `node_modules`
    directory itself) and verifies the installed manifest version;
 5. with a valid `profileContext` (not `desktop`), it snapshots the profile's
-   `package.json` and `pnpm-lock.yaml`, then runs the new CLI as
-   `node <root>/@deepseek-ai/dsh/lib/bin.js plugin --profile <name> install` from the
-   profile directory. A missing pnpm (exit 127) skips this step and records
-   `reconcileSkipped: "pnpm-not-found"`; without a profile context the step is marked
-   skipped as not needed; any other failure rolls back;
+   `package.json` and `pnpm-lock.yaml`, then runs the new CLI resolved dynamically from
+   the package's `package.json#bin` via `dshBinPath(root)` (falling back to `lib/bin.js`,
+   rejecting absolute or escaping paths) as
+   `node <bin> plugin --profile <name> install` from the profile directory. A missing pnpm
+   (exit 127) skips this step and records `reconcileSkipped: "pnpm-not-found"`; without a
+   profile context the step is marked skipped as not needed; any other failure rolls back;
 6. after the reconcile, it selects the profile's `@deepseek-ai/dsh-*` dependencies that
    are registry specs (never `link:`, `file:`, `workspace:` or catalog entries) and runs
    the new CLI with `plugin --profile <name> update <package>...` for each, **without**

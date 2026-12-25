@@ -15,19 +15,19 @@ from is in [sources.md](sources.md).
 
 | Part | Location |
 | --- | --- |
-| Chip selection | `HeaderChip` in `lib/client.js` |
+| Chip selection | `HeaderChip` in `lib/client.js` (`src/client/85-header-reset.js`) |
 | Model to subscription | `modelQuotaSource` (the one resolver, also used by the model seat), `quotaKindEnabled`, `primarySubscriptionKind`, `SUBSCRIPTIONS`, `magpieSubscriptionHint`, `looksLikeSubscription`, `providerMatchesModel` |
 | Fetch, retry, freshness | `useQuotaResource`, `quotaFreshness` |
-| Rendering | `QuotaChip`, `QuotaLine`, `ChipFold`, `windowsView`, `balanceView` |
+| Rendering & pace | `QuotaChip`, `QuotaLine`, `ChipFold`, `windowsView`, `balanceView`, `windowDurationMinutes`, `windowTimePct`, `windowPace`, `chipSegment`, `panelBar` |
 | Host gate and cache | `quota()` and `quotaRoute` in `lib/index.js` |
 
 ## Settings
 
 `showQuota`, `quotaAuto`, `quotaShowAll`, `quotaOnStep`, `quotaPercentMode`,
 `quotaSources`, `showCodexQuota`, `showAntigravityQuota`, `showClaudeQuota`,
-`showOpenCodeQuota`, `providers`, `cacheTtlMs`, `fetchTimeoutMs`, `codexAccount`,
-`antigravityAccount`, `apiKeyEnv`, `usageUrl`. Defaults are in `DEFAULT_CONFIG`
-(`lib/config.js`).
+`showOpenCodeQuota`, `providers`, `cacheTtlMs`, `fetchTimeoutMs`,
+`codexAccount`, `antigravityAccount`, `apiKeyEnv`, `usageUrl`. Defaults are in
+`DEFAULT_CONFIG` (`lib/config.js`).
 
 ## Which chip appears
 
@@ -70,6 +70,29 @@ A source that exists but is switched off (`showCodexQuota` and its siblings) is 
 "not found": step 4 skips it, and step 6 checks whether any reader claims the model at all
 before printing the placeholder. A disabled source shows nothing, so the placeholder keeps
 meaning only what it says.
+
+## Current-time marker and quota pace
+
+Both the header chip's inline window bars (`.slp-codex-fill`) and the detail-panel window
+bars (`.slp-bar-track`) draw a vertical marker for the elapsed fraction of the current
+quota window:
+
+- `windowDurationMinutes(win)` reads a positive finite `win.minutes`, falling back to
+  exact `<number><h|d|w>` labels (`short` or `label`) for custom `providers[]` entries
+  without guessing on ambiguous names such as `Credits` or `plan`.
+- `windowTimePct(win, resetSec)` returns the rounded elapsed percentage whenever
+  `0 < resetSec < windowSec` (including early/late windows so the user always sees where
+  "now" sits inside an active 5h/7d window). It returns `null` when duration is unknown or
+  `resetSec` is missing / untouched (`>= windowSec`).
+- Header bars render `.slp-codex-time-mark` inside `.slp-codex-fill`, and detail bars
+  render `.slp-bar-pace-mark` inside `.slp-bar-track`, at `elapsedPct%` in `used` mode
+  and flipped to `100 - elapsedPct%` in `left` mode.
+- The pace text and ETA in `windowPace(win, resetSec)` still suppress elapsed fractions
+  below `5%` or above `99%`, where early/late noise dominates:
+  - Classifies `delta = Math.round(used - elapsedPct)` as `fast` (`delta >= 8`), `slow`
+    (`delta <= -8`), or `on-track`.
+  - Projects an exhaustion ETA only when `0 < used < 100`, `delta >= 5`, and the projected
+    time remaining (`Math.round(elapsedSec * (100 - used) / used)`) is less than `resetSec`.
 
 ## Refresh
 
