@@ -703,3 +703,41 @@ test('/statusline/api/session-model falls back to sessionQuery.readSession for c
   const res = await call(f.routes.get('/statusline/api/session-model'), { sessionId: id })
   assert.deepEqual(res.value, { ok: true, data: { provider: 'deepseek', model: 'deepseek-v4-pro' } })
 })
+
+test('POST /statusline/api/antigravity-quota with force=true bypasses magpiePool 3s cache', async t => {
+  const previousFetch = global.fetch
+  const warn = console.warn
+  console.warn = () => {}
+  let magpieCalls = 0
+  global.fetch = async url => {
+    if (String(url).includes('/v1/magpie/quotas')) {
+      magpieCalls++
+      const used = magpieCalls === 1 ? 10 : 55
+      return new Response(JSON.stringify({
+        data: [{
+          provider: 'agy-cli',
+          user: 'a@example.invalid',
+          windows: [{ name: 'Gemini · 7 days', used, resetsAt: '2026-12-30T00:00:00Z' }],
+        }],
+      }), { status: 200 })
+    }
+    throw new Error('unexpected url: ' + url)
+  }
+  t.after(() => { global.fetch = previousFetch; console.warn = warn })
+
+  const f = await fixture(); t.after(f.close)
+  const route = f.routes.get('/statusline/api/antigravity-quota')
+  const first = (await call(route, {})).value
+  assert.equal(first.ok, true)
+  assert.equal(first.data.windows[0].usedPercent, 10)
+  assert.equal(magpieCalls, 1)
+
+  const cached = (await call(route, {})).value
+  assert.equal(cached.data.windows[0].usedPercent, 10)
+  assert.equal(magpieCalls, 1)
+
+  const forced = (await call(route, { force: true })).value
+  assert.equal(forced.ok, true)
+  assert.equal(forced.data.windows[0].usedPercent, 55)
+  assert.equal(magpieCalls, 2)
+})

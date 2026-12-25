@@ -442,17 +442,20 @@
       React.useEffect(function () {
         if (!visible) return undefined
         var alive = true
+        var controller = null
         // Nothing to ask when the page has no fetch (tests, an embedded host).
         if (typeof fetch !== 'function') return undefined
         var load = function () {
-          fetch('/statusline/api/today-spend?days=7', { headers: { accept: 'application/json' } })
+          if (controller) controller.abort()
+          controller = typeof AbortController === 'function' ? new AbortController() : null
+          fetch('/statusline/api/today-spend?days=7', { headers: { accept: 'application/json' }, signal: controller ? controller.signal : undefined })
             .then(function (response) { return response.json() })
             .then(function (body) { if (alive && body && body.ok && body.data && body.data.supported) pair[1](body.data) })
             .catch(function () { /* the per-session figure still stands */ })
         }
         load()
         var timer = setInterval(load, 60000)
-        return function () { alive = false; clearInterval(timer) }
+        return function () { alive = false; clearInterval(timer); if (controller) controller.abort() }
       }, [visible])
       return pair[0]
     }
@@ -590,6 +593,7 @@
           '≈' + estimateCost(data.session, true)),
         panel)
     }
+    var MCP_FOCUS_THROTTLE_MS = 5000
     function McpAlertRow(props) {
       var config = props.config
       var enabled = !!(config && config.enabled !== false && config.showMcpAlert !== false)
@@ -600,21 +604,30 @@
       React.useEffect(function () {
         if (!visible || typeof fetch !== 'function') return undefined
         var alive = true
-        var load = function () {
-          fetch('/statusline/api/mcp-status', { headers: { accept: 'application/json' } })
+        var lastLoadAt = 0
+        var controller = null
+        var load = function (force) {
+          var now = Date.now()
+          if (!force && lastLoadAt > 0 && now - lastLoadAt < MCP_FOCUS_THROTTLE_MS) return
+          lastLoadAt = now
+          if (controller) controller.abort()
+          controller = typeof AbortController === 'function' ? new AbortController() : null
+          fetch('/statusline/api/mcp-status', { headers: { accept: 'application/json' }, signal: controller ? controller.signal : undefined })
             .then(function (response) { return response.json() })
             .then(function (body) { if (alive && body && body.ok && body.data) pair[1](body.data) })
             .catch(function () { /* zero-noise: stay hidden on transient fetch errors */ })
         }
-        loadRef.current = load
-        load()
-        window.addEventListener('focus', load)
-        var timer = setInterval(load, 60000)
+        var onFocus = function () { load(false) }
+        loadRef.current = function () { load(true) }
+        load(true)
+        window.addEventListener('focus', onFocus)
+        var timer = setInterval(function () { load(true) }, 60000)
         return function () {
           alive = false
           loadRef.current = null
           clearInterval(timer)
-          window.removeEventListener('focus', load)
+          window.removeEventListener('focus', onFocus)
+          if (controller) controller.abort()
         }
       }, [visible])
       var data = pair[0]

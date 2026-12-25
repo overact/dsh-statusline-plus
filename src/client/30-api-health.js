@@ -140,9 +140,22 @@
     function normalizeQuotaTimestamps(result, receivedAt) {
       if (!result || !result.data || typeof result.data !== 'object') return result
       var serverNow = quotaNumber(result.serverNow)
-      var fetchedAt = quotaNumber(result.data.fetchedAt)
-      if (serverNow !== null && fetchedAt !== null) {
-        result.data.fetchedAt = fetchedAt - (serverNow - receivedAt)
+      if (serverNow !== null) {
+        var skew = serverNow - receivedAt
+        var shift = function (obj, key) {
+          var value = quotaNumber(obj && obj[key])
+          if (value !== null) obj[key] = value - skew
+        }
+        shift(result.data, 'fetchedAt')
+        shift(result.data, 'dataAsOf')
+        if (Array.isArray(result.data.accounts)) {
+          result.data.accounts.forEach(function (acct) {
+            if (acct && typeof acct === 'object') {
+              shift(acct, 'fetchedAt')
+              shift(acct, 'dataAsOf')
+            }
+          })
+        }
       }
       delete result.serverNow
       return result
@@ -358,33 +371,64 @@
       return scaled(units[1]) + units[0]
     }
 
+    function fmtAge(sec) {
+      var age = Math.max(0, Math.floor(Number(sec) || 0))
+      return age < 60 ? age + 's' : age < 3600 ? Math.floor(age / 60) + 'm' : age < 86400 ? Math.floor(age / 3600) + 'h' : Math.floor(age / 86400) + 'd'
+    }
+    var MAGPIE_WARN_KEYS = {
+      'renew-sign-in': 'magpieWarnRenewSignIn',
+      'rate-limit': 'magpieWarnRateLimit',
+      'read-error': 'magpieWarnReadError',
+      deferred: 'magpieWarnDeferred',
+    }
+    function magpieReadWarningText(code) {
+      return code && MAGPIE_WARN_KEYS[code] ? t(MAGPIE_WARN_KEYS[code]) : ''
+    }
+    function isValidQuotaTs(ts, now) {
+      return ts !== null && ts !== undefined && ts > 0 && Number.isFinite(new Date(ts).getTime()) && ts <= now + 86400000
+    }
     function quotaFreshness(data, ttlMs, staleError, now) {
       now = now === undefined ? Date.now() : now
-      var at = data && quotaNumber(data.fetchedAt)
+      var fetchedAt = data && quotaNumber(data.fetchedAt)
+      var dataAsOf = data && quotaNumber(data.dataAsOf)
+      var validFetched = isValidQuotaTs(fetchedAt, now)
+      var validAsOf = isValidQuotaTs(dataAsOf, now)
       // The timestamp comes from the Host, so a browser on another machine may
       // be a little behind it. Tolerate clock skew (show 0s) instead of turning
       // a valid fetch time into "unknown"; only an absent or absurd timestamp
       // loses the label, and then the panel hides it rather than guessing.
-      if (at === null || at === undefined || at <= 0 || !Number.isFinite(new Date(at).getTime()) || at > now + 86400000) {
-        return { label: null, title: null, stale: !!staleError, failed: !!staleError }
+      if (!validFetched && !validAsOf) {
+        return { label: null, title: null, stale: !!staleError, failed: !!staleError, upstreamStale: false }
       }
-      var age = Math.max(0, Math.floor((now - at) / 1000))
-      var ttl = quotaNumber(ttlMs), stale = !!staleError || (ttl !== null && ttl > 0 && now - at >= ttl)
-      var ageText = age < 60 ? age + 's' : age < 3600 ? Math.floor(age / 60) + 'm' : age < 86400 ? Math.floor(age / 3600) + 'h' : Math.floor(age / 86400) + 'd'
-      var title = tf('quotaFetchedTitle', { time: new Date(at).toLocaleString(), age: ageText })
+      var at = validAsOf && (!validFetched || dataAsOf < fetchedAt) ? dataAsOf : fetchedAt
+      var upstreamGapMs = validAsOf && validFetched ? Math.max(0, fetchedAt - dataAsOf) : 0
+      var readWarning = data && data.readWarning
+      var upstreamStale = !!readWarning || upstreamGapMs >= 10 * 60 * 1000
+      var ageText = fmtAge((now - at) / 1000)
+      var ttl = quotaNumber(ttlMs), stale = !!staleError || upstreamStale || (ttl !== null && ttl > 0 && now - at >= ttl)
+      var showAsOf = validAsOf && upstreamGapMs >= 60000
+      var title = showAsOf
+        ? tf('quotaAsOfTitle', { asOf: new Date(dataAsOf).toLocaleString(), age: ageText, checked: new Date(fetchedAt).toLocaleString() })
+        : tf('quotaFetchedTitle', { time: new Date(at).toLocaleString(), age: ageText })
       if (staleError) title += ' · ' + t('quotaRefreshFailed') + ' (' + staleError + ')'
-      else if (stale) title += ' · ' + t('quotaCacheExpired')
+      else if (readWarning) {
+        var warnText = magpieReadWarningText(readWarning)
+        if (warnText) title += ' · ' + warnText
+      } else if (stale) title += ' · ' + t('quotaCacheExpired')
       // An expired cache is normal (expiry never polls), so only a failed
-      // refresh reads as a warning; `stale` still reports both.
-      return { label: tf(staleError ? 'quotaStaleAge' : 'quotaAge', { age: ageText }), title: title, stale: stale, failed: !!staleError }
+      // refresh or stale upstream snapshot reads as a warning; `stale` still reports both.
+      var label = staleError
+        ? tf('quotaStaleAge', { age: ageText })
+        : showAsOf ? tf('quotaAsOfAge', { age: ageText }) : tf('quotaAge', { age: ageText })
+      return { label: label, title: title, stale: stale, failed: !!staleError, upstreamStale: upstreamStale }
     }
     function QuotaFreshness(props) {
       var hold = useHeldTitle()
       var state = quotaFreshness(props.data, props.ttlMs, props.staleError, props.now)
       if (!state.label) return null
       // The age in the text ticks every second while the panel is open.
-      return React.createElement('span', Object.assign({ className: 'slp-quota-age' + (state.failed ? ' slp-stale' : '') },
-        hold(state.title, [props.data && props.data.fetchedAt, state.stale, state.failed].join('|'))), state.label)
+      return React.createElement('span', Object.assign({ className: 'slp-quota-age' + (state.failed || state.upstreamStale ? ' slp-stale' : '') },
+        hold(state.title, [props.data && props.data.fetchedAt, props.data && props.data.dataAsOf, props.data && props.data.readWarning, state.stale, state.failed, state.upstreamStale].join('|'))), state.label)
     }
     // One state per quota chip, shared by every source:
     // loading → fresh | stale (last good data, refresh failed) | retrying
@@ -486,6 +530,7 @@
     // and an actual visibility gate. Backend owns TTL and 429 backoff across tabs.
     function useQuotaResource(resource, config, stepCount) {
       var pair = React.useState(null), setResult = pair[1]
+      var refreshPair = React.useState(false), refreshing = refreshPair[0], setRefreshing = refreshPair[1]
       var dispatch = React.useRef(function () {})
       var stepRefreshRef = React.useRef(function () {})
       var visible = usePageVisible(!!(config && config.enabled && config.showQuota))
@@ -496,7 +541,7 @@
         config && config.antigravityAccount, config && config.quotaSources, resource && resource.provider,
         resource && resource.modelProvider])
       React.useEffect(function () {
-        if (!enabled) return undefined
+        if (!enabled) { setRefreshing(false); return undefined }
         var alive = true, controller = null, pending = false, pendingForce = false
         var retryTimer = null, retries = 0, lastError = null, lastOkAt = 0
         var sameRequest = function (old) { return old && old.key === key && old.requestConfigKey === requestConfigKey }
@@ -509,6 +554,7 @@
               data: silent && sameRequest(old) ? old.data : null, error: error, retryExhausted: false }
           })
         }
+        setRefreshing(false)
         setResult(function (old) { return sameRequest(old) ? old : null })
         var refresh = function (force, silent, retry) {
           if (!alive) return
@@ -519,8 +565,13 @@
             if (!sameRequest(old) || (!old.retryAt && (retry || !old.retryExhausted))) return old
             return Object.assign({}, old, { retryAt: null, retryExhausted: retry ? old.retryExhausted : false })
           })
-          if (offline()) { failure('network', true); return }
-          if (controller) { pending = true; pendingForce = pendingForce || force; return }
+          if (offline()) { failure('network', true); setRefreshing(false); return }
+          if (controller) {
+            pending = true; pendingForce = pendingForce || force
+            if (force) setRefreshing(true)
+            return
+          }
+          if (force) setRefreshing(true)
           controller = new AbortController()
           quotaRequest(resource, force, controller.signal).then(function (result) {
             if (!alive) return
@@ -536,16 +587,19 @@
             if (pending) {
               var forceNext = pendingForce; pending = false; pendingForce = false
               refresh(forceNext, true)
-            } else if (!offline() && retries < 3 && QUOTA_RETRYABLE.indexOf(lastError) !== -1) {
-              // Respect the Host's 15s error cache and at least 60s for 429s.
-              var delay = quotaRetryMs(lastError) * Math.pow(2, retries)
-              var retryAt = Date.now() + delay, attempt = retries + 1
-              setResult(function (old) { return sameRequest(old) ? Object.assign({}, old, { retryAt: retryAt, retryAttempt: attempt }) : old })
-              retryTimer = setTimeout(function () {
-                retryTimer = null; retries++; refresh(false, true, true)
-              }, delay)
-            } else if (retries >= 3 && QUOTA_RETRYABLE.indexOf(lastError) !== -1) {
-              setResult(function (old) { return sameRequest(old) ? Object.assign({}, old, { retryExhausted: true }) : old })
+            } else {
+              setRefreshing(false)
+              if (!offline() && retries < 3 && QUOTA_RETRYABLE.indexOf(lastError) !== -1) {
+                // Respect the Host's 15s error cache and at least 60s for 429s.
+                var delay = quotaRetryMs(lastError) * Math.pow(2, retries)
+                var retryAt = Date.now() + delay, attempt = retries + 1
+                setResult(function (old) { return sameRequest(old) ? Object.assign({}, old, { retryAt: retryAt, retryAttempt: attempt }) : old })
+                retryTimer = setTimeout(function () {
+                  retryTimer = null; retries++; refresh(false, true, true)
+                }, delay)
+              } else if (retries >= 3 && QUOTA_RETRYABLE.indexOf(lastError) !== -1) {
+                setResult(function (old) { return sameRequest(old) ? Object.assign({}, old, { retryExhausted: true }) : old })
+              }
             }
           })
         }
@@ -557,7 +611,7 @@
           if (document.visibilityState !== 'hidden' && !controller && retryTimer === null) online()
         }
         var disconnected = function () {
-          clearRetry(); failure('network', true)
+          clearRetry(); failure('network', true); setRefreshing(false)
           if (controller) controller.abort()
         }
         if (typeof window.addEventListener === 'function') {
@@ -578,6 +632,7 @@
           alive = false
           clearRetry()
           if (controller) controller.abort()
+          setRefreshing(false)
           if (typeof window.removeEventListener === 'function') {
             window.removeEventListener('online', online)
             window.removeEventListener('offline', disconnected)
@@ -598,6 +653,7 @@
         staleError: result && result.data ? result.error : null,
         retryExhausted: !!(result && result.retryExhausted),
         retryAt: result && result.retryAt || null, retryAttempt: result && result.retryAttempt || 0,
+        refreshing: refreshing,
         refresh: function () { dispatch.current(true, true) } }
     }
 

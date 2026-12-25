@@ -112,9 +112,9 @@ export async function mountFixture(page, hostOptions) {
 // both show in the dock (the default leaves Git pending for resource checks).
 // deepseek: the session reports a direct DeepSeek model, so the header also
 // renders the peak chip; overrides: config values set before the first paint.
-export async function mountResponsiveFixture(page, { dockData = false, deepseek = false, model = null, nativeLines = null, hostDock = null, tokenUsage = false, wire = 2, peakRates = null, overrides = {}, pluginPage = false, ...hostOptions } = {}) {
+export async function mountResponsiveFixture(page, { dockData = false, deepseek = false, model = null, nativeLines = null, hostDock = null, tokenUsage = false, wire = 2, peakRates = null, mcpStatus = null, overrides = {}, pluginPage = false, ...hostOptions } = {}) {
   await mountFixture(page, hostOptions)
-  await page.evaluate(({ dockData, deepseek, model, nativeLines, hostDock, tokenUsage, wire, peakRates, overrides, pluginPage }) => {
+  await page.evaluate(({ dockData, deepseek, model, nativeLines, hostDock, tokenUsage, wire, peakRates, mcpStatus, overrides, pluginPage }) => {
     window.slpFixtureRoot.unmount()
     document.getElementById('shell').style.cssText = 'position:static;height:auto;overflow:visible'
     document.getElementById('root').style.cssText = 'position:static'
@@ -126,6 +126,7 @@ export async function mountResponsiveFixture(page, { dockData = false, deepseek 
     let config = { ...defaults, hideBottomOnNarrow: true, ...overrides }
     const listeners = new Set(), registrations = new Map(), cleanups = []
     window.slpResponsive = { sources: [], gitRequests: [], quotaRequests: [], quotaFailures: 0, mutations: [], observers: [], updateRequests: [], updateInstance: 'fixture-before-install', restartRequests: [] }
+    window.slpMcpStatus = mcpStatus || { supported: true, total: 1, unhealthy: [] }
     const activity = window.slpResponsive
     // The footer button's update flow reads and advances this state. A test can
     // set `job.phase` or the new pid/version between polls to drive the panel.
@@ -157,6 +158,9 @@ export async function mountResponsiveFixture(page, { dockData = false, deepseek 
       if (String(url).indexOf('/statusline/api/today-spend') === 0) {
         return { json: async () => ({ ok: true, data: { supported: true, start: Date.now() - 3600000, sessions: 3, counted: 3,
           skipped: 0, unpriced: 0, cnyUnits: 123400000, usdUnits: 0, complete: true } }) }
+      }
+      if (String(url).indexOf('/statusline/api/mcp-status') === 0) {
+        return { ok: true, json: async () => ({ ok: true, data: window.slpMcpStatus }) }
       }
       if (url === '/statusline/api/git') {
         const request = { aborted: false }; activity.gitRequests.push(request)
@@ -362,7 +366,7 @@ export async function mountResponsiveFixture(page, { dockData = false, deepseek 
     }
     window.disposeResponsiveFixture = () => { window.slpFixtureRoot.unmount(); cleanups.forEach(fn => fn()) }
     window.remountResponsiveFixture()
-  }, { dockData, deepseek, model, nativeLines, hostDock, tokenUsage, wire, peakRates, overrides, pluginPage })
+  }, { dockData, deepseek, model, nativeLines, hostDock, tokenUsage, wire, peakRates, mcpStatus, overrides, pluginPage })
 }
 
 // The "no such subscription" status on its own, inside a header-sized (14px)
@@ -400,10 +404,11 @@ export async function mountMagpieAccountsFixture(page) {
       { id: 'third-5h', group: 'third', minutes: 300, usedPercent: used + 2, remainingPercent: 98 - used, resetInSec: 9000 },
       { id: 'third-weekly', group: 'third', minutes: 10080, usedPercent: used + 3, remainingPercent: 97 - used, resetInSec: 600000 },
     ]
-    const first = { fileName: 'magpie:agy-cli:1', email: 'one@example.invalid', windows: windows(10), status: 'available', fetchedAt: now }
-    const second = { fileName: 'magpie:agy-cli:2', email: 'two@example.invalid', windows: windows(20), status: 'available', fetchedAt: now }
+    const fiveDaysAgo = now - 5 * 86400000
+    const first = { fileName: 'magpie:agy-cli:1', email: 'one@example.invalid', windows: windows(10), status: 'available', fetchedAt: now, dataAsOf: fiveDaysAgo, readWarning: 'renew-sign-in' }
+    const second = { fileName: 'magpie:agy-cli:2', email: 'two@example.invalid', windows: windows(20), status: 'available', fetchedAt: now, dataAsOf: fiveDaysAgo, readWarning: 'deferred' }
     const item = { id: 'agy-cli', style: 'windows', label: 'Antigravity (local agy CLI)', accountCount: 2,
-      accounts: [first, second], selectedFileName: first.fileName, windows: first.windows, chipWindows: 2, fetchedAt: now, source: 'magpie' }
+      accounts: [first, second], selectedFileName: first.fileName, windows: first.windows, chipWindows: 2, fetchedAt: now, dataAsOf: fiveDaysAgo, readWarning: 'renew-sign-in', source: 'magpie' }
     // An unknown alias keeps its Magpie label in the panel heading. The chip
     // clips that label to nine code points and fades the cut edge.
     const longName = { id: 'custom-agent-cli', style: 'windows', label: 'Custom Long Subscription', windows: first.windows, chipWindows: 2, fetchedAt: now, source: 'magpie' }

@@ -131,7 +131,7 @@
         'data-slp-quota-ready': settled ? 'true' : 'false' },
         React.createElement(QuotaLine, { kind: kind, onPanelOpen: panelOpen[1], provider: kind === 'claude' ? CLAUDE_PROVIDER : props.resource.provider, data: quota.data, error: quota.error, staleError: quota.staleError, retryExhausted: quota.retryExhausted,
           retryAt: quota.retryAt, retryAttempt: quota.retryAttempt,
-          ttlMs: quotaTtlMs(props.config.cacheTtlMs), now: now, refresh: quota.refresh,
+          ttlMs: quotaTtlMs(props.config.cacheTtlMs), now: now, refreshing: quota.refreshing, refresh: quota.refresh,
           mode: props.config.quotaPercentMode === 'left' ? 'left' : 'used' }))
     }
     function renderSubscriptionChips(resources, config, stepCount, extras) {

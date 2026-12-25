@@ -128,9 +128,35 @@ async function verifyMagpieAccounts(page, folder) {
     if (!labels[0].includes(expected)) throw new Error('Account windows are missing ' + expected)
   }
   if ((await panel.innerText()).includes('showing the first')) throw new Error('The first-account-only note survived the multi-account view')
+  const staleAge = panel.locator('.slp-quota-age.slp-stale')
+  if (!(await staleAge.innerText()).includes('Captured 5d ago')) throw new Error('Magpie panel footer did not show upstream capture age')
+  if (!labels[0].includes('Sign-in needs renewal') || !labels[0].includes('Captured 5d ago')) throw new Error('First account is missing renew-sign-in warning or capture age: ' + labels[0])
+  if (!labels[1].includes('Deferred in background') || !labels[1].includes('Captured 5d ago')) throw new Error('Second account is missing deferred warning or capture age: ' + labels[1])
   const screenshot = join(folder, 'magpie-accounts.png')
   await panel.screenshot({ path: screenshot, animations: 'disabled' })
   return { panel: 'magpie-accounts', accounts: 2, screenshot: relative(root, screenshot) }
+}
+
+async function verifyMcpAlert(page, folder) {
+  await page.setViewportSize({ width: 768, height: 844 })
+  await mountResponsiveFixture(page, { dockData: true, overrides: { hideBottomOnNarrow: false, showMcpAlert: true } })
+  const badge = page.locator('.slp-mcp-trigger')
+  if (await badge.count() !== 0) throw new Error('Healthy MCP servers should keep the MCP badge hidden')
+  await page.evaluate(() => {
+    window.slpMcpStatus = { supported: true, total: 2, unhealthy: [{ name: 'broken-mcp', state: 'error', reason: 'timeout' }] }
+  })
+  await page.clock.runFor(60000)
+  await badge.waitFor()
+  if ((await badge.innerText()).trim() !== 'MCP !1') throw new Error('Unexpected MCP alert badge text: ' + await badge.innerText())
+  await badge.click()
+  const panel = page.locator('.slp-mcp-panel')
+  await panel.waitFor()
+  const text = await panel.innerText()
+  for (const expected of ['broken-mcp', 'error', 'timeout']) {
+    if (!text.includes(expected)) throw new Error('MCP alert panel is missing ' + expected + ': ' + text)
+  }
+  await page.evaluate(() => window.disposeResponsiveFixture())
+  return { panel: 'mcp-alert', unhealthy: 1, zeroNoise: true }
 }
 
 async function verifyModelBar(page, folder) {
@@ -1575,6 +1601,7 @@ try {
     checks.push(await verifyDockDrag(folder, errors))
     checks.push(await verifyDockExtension(folder, errors))
     checks.push(await verifyHostDock(folder, errors))
+    checks.push(await verifyMcpAlert(page, folder))
   } else if (!opts.live) await page.evaluate(() => window.slpFixtureRoot?.unmount())
   if (!opts.live && ['all', 'mobile'].includes(opts.panel)) checks.push(await verifyMobile(page, folder))
   if (!opts.live && ['all', 'restart'].includes(opts.panel)) checks.push(await verifyRestart(page, folder))

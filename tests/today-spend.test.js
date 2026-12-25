@@ -327,3 +327,35 @@ test('days: 7 returns ordered 7-day history buckets and isolates today totals fr
     assert.deepEqual(result.history[1], { date: '2026-12-07', cnyUnits: 0, usdUnits: 0, counted: 0 })
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+test('SQLite discovery prunes non-live records with updatedAt before windowStart and orders by activity', async () => {
+  const root = sessionsRoot([])
+  try {
+    const now = Date.now()
+    const staleId = 'aaaaaaaa-0000-4000-8000-000000000091'
+    const oldCreatedFreshUpdateId = 'aaaaaaaa-0000-4000-8000-000000000092'
+    const recentNoUpdateId = 'aaaaaaaa-0000-4000-8000-000000000093'
+    const liveStaleId = 'aaaaaaaa-0000-4000-8000-000000000094'
+    const readOrder = []
+    const query = {
+      filterSessions: async () => [
+        { header: { id: 'session-' + staleId, createdAt: now - 10 * 86400000 }, updatedAt: now - 8 * 86400000, live: false },
+        { header: { id: 'session-' + oldCreatedFreshUpdateId, createdAt: now - 10 * 86400000 }, updatedAt: now - 1000, live: false },
+        { header: { id: 'session-' + recentNoUpdateId, createdAt: now - 5000 }, live: false },
+        { header: { id: 'session-' + liveStaleId, createdAt: now - 10 * 86400000 }, updatedAt: now - 8 * 86400000, live: true },
+      ],
+      readSession: async id => {
+        readOrder.push(id)
+        return { inheritedEventCount: 0, events: [MESSAGE(1, 1, { time: now })] }
+      },
+    }
+    const result = await todaySpend({ query, root, now, schedule: OFF_PEAK_SCHEDULE })
+    assert.deepEqual(
+      readOrder,
+      ['session-' + liveStaleId, 'session-' + oldCreatedFreshUpdateId, 'session-' + recentNoUpdateId],
+      'cold records with updatedAt before windowStart are pruned; live and undated records stay',
+    )
+    assert.equal(result.sessions, 3)
+    assert.equal(result.counted, 3)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

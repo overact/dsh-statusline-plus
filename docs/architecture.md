@@ -197,9 +197,12 @@ Code against both sides of a known boundary.
   local `git` on non-local execution hosts unless `gitCwd` overrides), `worktree` /
   `forgeWorktree` (linked worktree badge), and unwraps multi-directory workspace values via
   `unwrapWorkspacePath`.
-- **DSH 0.4.0-alpha.1 forward checklist.** Verify Cordis 4.2.2 hook/effect scoping,
-  auxiliary model routing impact on `modelSelection` / `session-model`, and the dual-column
-  plugin configuration page layout alongside `plugins.bundle.config`.
+- **DSH 0.4.0-alpha.1 verified.** Tested against `@deepseek-ai/dsh@0.4.0-alpha.1`
+  (`cordis@4.2.2-alpha.3`): the full unit and integration suite passes; `dsh-auxiliary-model`
+  keeps task-level auxiliary routes outside session `modelSelection` / `request/header`;
+  and `plugins.bundle.config` (`PluginDetailShell`), `conversation.input.model.label`
+  (alongside the new `teamIcon` slot), `dsh-session-query`, `dsh-http-proxy`, and
+  `dsh-mcp-manager` keep compatible contracts.
 - **Test versions.** `package.json` pins an older DSH devDependency than a developer's
   local `node_modules` may hold, and CI installs without a lockfile. A suite can pass
   locally and fail on the tag, so run the fresh-install check in

@@ -592,3 +592,163 @@ test('parseMagpieCodex skips an errored first account and uses the next healthy 
   assert.equal(parsed.windows.length, 1)
   assert.equal(parsed.windows[0].usedPercent, 25)
 })
+
+test('Magpie parsers preserve dataAsOf, magpieProvider and sanitized readWarning without leaking raw readError', () => {
+  const baseNow = Date.parse('2026-12-25T15:00:00+11:00')
+  const asOf1 = '2026-12-20T11:37:03+11:00'
+  const asOf2 = '2026-12-20T11:05:06+11:00'
+  const readAt3 = '2026-12-20T11:00:00+11:00'
+  const secretMsg = 'agy sign-in is due to be renewed for private-user@example.invalid'
+  const rows = [
+    {
+      provider: 'agy-cli',
+      user: 'one@example.invalid',
+      asOf: asOf1,
+      readError: secretMsg,
+      windows: [{ name: 'Gemini · 7 days', used: 0, resetsAt: '2026-12-27T00:00:00Z' }],
+    },
+    {
+      provider: 'agy-cli',
+      user: 'two@example.invalid',
+      asOf: asOf2,
+      readDeferred: true,
+      windows: [{ name: 'Gemini · 7 days', used: 10, resetsAt: '2026-12-27T00:00:00Z' }],
+    },
+    {
+      provider: 'codex',
+      readAt: readAt3,
+      readError: 'HTTP 429 rate limit hit',
+      windows: [{ name: '5 hours', used: 30, resetsAt: '2026-12-25T19:00:00+11:00' }],
+    },
+    {
+      provider: 'custom-sub',
+      name: 'Custom Sub',
+      asOf: asOf2,
+      readError: 'unexpected gateway failure secret-abc',
+      windows: [{ name: '5 hours', used: 20 }],
+    },
+  ]
+
+  const agy = api.parseMagpieAntigravity(rows, baseNow)
+  assert.equal(agy.magpieProvider, 'agy-cli')
+  assert.equal(agy.fetchedAt, baseNow, 'fetchedAt stays anchored to parser now for liveReset')
+  assert.equal(agy.dataAsOf, Date.parse(asOf1))
+  assert.equal(agy.readWarning, 'renew-sign-in')
+  assert.equal(agy.accounts[1].dataAsOf, Date.parse(asOf2))
+  assert.equal(agy.accounts[1].readWarning, 'deferred')
+  assert.equal(JSON.stringify(agy).includes('private-user@example.invalid'), false)
+  assert.equal(JSON.stringify(agy).includes('readError'), false)
+
+  const codex = api.parseMagpieCodex(rows, baseNow)
+  assert.equal(codex.magpieProvider, 'codex')
+  assert.equal(codex.fetchedAt, baseNow)
+  assert.equal(codex.dataAsOf, Date.parse(readAt3))
+  assert.equal(codex.readWarning, 'rate-limit')
+
+  const subs = api.parseMagpieSubscriptions(rows, baseNow)
+  const custom = subs.find(item => item.id === 'custom-sub')
+  assert.equal(custom.magpieProvider, 'custom-sub')
+  assert.equal(custom.dataAsOf, Date.parse(asOf2))
+  assert.equal(custom.readWarning, 'read-error')
+  assert.equal(JSON.stringify(custom).includes('secret-abc'), false)
+  assert.equal(api.classifyMagpieReadWarning({}), undefined)
+})
+
+test('magpieTier and fetchMagpieSubscriptionById only call refreshMagpie on forceRefresh', async () => {
+  let reads = []
+  let refreshes = []
+  let used = 0
+  const config = {
+    forceRefresh: false,
+    async readMagpie(_signal, options) {
+      reads.push(options)
+      return [{ provider: 'agy-cli', asOf: '2026-12-20T11:00:00Z', windows: [{ name: 'Gemini · 7 days', used }] }]
+    },
+    async refreshMagpie(provider) {
+      refreshes.push(provider)
+      used = 42
+      return true
+    },
+  }
+
+  const tier = api.magpieTier(config, api.parseMagpieAntigravity)
+  const bg = await tier.read()
+  assert.equal(bg.windows[0].usedPercent, 0)
+  assert.deepEqual(refreshes, [])
+  assert.deepEqual(reads, [{ force: false }])
+
+  const forcedConfig = { ...config, forceRefresh: true }
+  const forcedTier = api.magpieTier(forcedConfig, api.parseMagpieAntigravity)
+  const updated = await forcedTier.read()
+  assert.equal(updated.windows[0].usedPercent, 42)
+  assert.deepEqual(refreshes, ['agy-cli'])
+  assert.deepEqual(reads, [{ force: false }, { force: true }, { force: true }])
+
+  used = 15
+  refreshes = []
+  reads = []
+  const byId = await api.fetchMagpieSubscriptionById(forcedConfig, 'agy-cli')
+  assert.equal(byId.windows[0].usedPercent, 42)
+  assert.deepEqual(refreshes, ['agy-cli'])
+  assert.deepEqual(reads, [{ force: true }, { force: true }])
+})
+
+test('createMagpieRefresher guards loopback/provider/missing binary, deduplicates spawns, and tolerates non-zero exit', async () => {
+  const calls = []
+  let exitCode = 0
+  let release
+  let onSpawn = null
+  const subprocess = {
+    spawn(spec) {
+      calls.push(spec)
+      if (onSpawn) onSpawn()
+      return {
+        done: new Promise(resolve => {
+          if (release) release = () => resolve({ exitCode, signal: null })
+          else resolve({ exitCode, signal: null })
+        }),
+      }
+    },
+  }
+
+  const nonLoopback = api.createMagpieRefresher({
+    subprocess,
+    base: () => 'https://magpie.example.invalid:3425',
+    resolveBin: async () => '/usr/bin/magpie',
+  })
+  assert.equal(await nonLoopback.refresh('agy-cli'), false)
+  assert.equal(calls.length, 0)
+
+  const missingBin = api.createMagpieRefresher({
+    subprocess,
+    base: () => 'http://127.0.0.1:3425',
+    resolveBin: async () => null,
+  })
+  assert.equal(await missingBin.refresh('agy-cli'), false)
+  assert.equal(calls.length, 0)
+
+  const refresher = api.createMagpieRefresher({
+    subprocess,
+    base: () => 'http://127.0.0.1:3425',
+    resolveBin: async () => '/usr/local/bin/magpie',
+  })
+  assert.equal(await refresher.refresh('../bad'), false)
+  assert.equal(await refresher.refresh(''), false)
+  assert.equal(calls.length, 0)
+
+  release = true
+  const spawned = new Promise(resolve => { onSpawn = resolve })
+  const p1 = refresher.refresh('agy-cli')
+  const p2 = refresher.refresh('agy-cli')
+  await spawned
+  assert.equal(calls.length, 1, 'concurrent refreshes share one spawn')
+  assert.deepEqual(calls[0].argv, ['/usr/local/bin/magpie', 'quota', 'refresh', 'agy-cli', '--json'])
+  release()
+  assert.deepEqual(await Promise.all([p1, p2]), [true, true])
+
+  onSpawn = null
+  release = null
+  exitCode = 1
+  assert.equal(await refresher.refresh('agy-cli'), true, 'non-zero exit still lets caller re-read partial updates')
+  refresher.close()
+})

@@ -86,7 +86,7 @@ function harness({ hidden = false, wallTime = Date.now(), panelLayout = null } =
       disconnect() { this.nodes.clear() }
     }
   }
-  const source = fs.readFileSync(require.resolve('../lib/client'), 'utf8').replace('return module.exports', 'return { magpieSubscriptionHint, ContextProjection, ContextRow, componentOrder, layoutOrder, isExtensionId, dockExtensionsOf, componentEnabled, reorderComponent, layoutPreset, matchingPreset, dockComponents, LayoutEditor, LayoutPreview, ToolActivityRow, toolElapsed, quotaRefreshOnStep, TpsRow, useLiveTps, useQuotaResource, formatPathSegs, fmtResetHours, minutesLabel, primarySubscriptionKind, looksLikeSubscription, providerMatchesModel, modelQuotaSource, modelQuotaMeter, meterPaint, modelQuotaTitle, modelQuotaFailurePaint, modelQuotaFailTitle, modelQuotaStaleSuffix, dockCellBudget, dockMinColumns, dockDetail, largestRemainderPct, applyModelRail, planColor, planKeyOf, fmtMoney, QuotaLine, parseSeconds, PeakPanel, PeakFooterDot, RestartFooterButton, openRestartDialog, disposeRestart, restartStep, restartPollDelay, restartProgressSteps, restartCapsOf, restartProgressActions, quotaStepRefreshDue, useModelQuota, deepseekPeakStatus, HeaderChip, SettingsPage, DeepseekPeakChip, ActivityRow, childActivityRows, childElapsed, CostRow, estimateCost, quotaFreshness, pickFoldLevel, QuotaSource, QUOTA_SOURCES, QuotaChip, QuotaUnavailable, quotaState, fmtRetryIn, contextUsage, ContextPanel, formatTokens, noteFault, noteWire, isOwnEntry, healthState, HealthBanner, WIRE_EXPECTED, quotaAdvice, STR, resetSentence, resetSentenceParts, resetKindOfName, modelCatalogReader, resetKindsFromCatalog, quotaRequest, publishConfig, apiSetConfig, windowTimePct, windowPace, chipSegment, panelBar, subagentCostSummary, budgetProgress, unwrapWorkspacePath, GitLine, McpAlertRow, isSafeProviderEndpointUrl, exportProviderTemplates, importProviderTemplates, setScope: function (scope) { settingsScope = scope } }')
+  const source = fs.readFileSync(require.resolve('../lib/client'), 'utf8').replace('return module.exports', 'return { magpieSubscriptionHint, ContextProjection, ContextRow, componentOrder, layoutOrder, isExtensionId, dockExtensionsOf, componentEnabled, reorderComponent, layoutPreset, matchingPreset, dockComponents, LayoutEditor, LayoutPreview, ToolActivityRow, toolElapsed, quotaRefreshOnStep, TpsRow, useLiveTps, useQuotaResource, formatPathSegs, fmtResetHours, minutesLabel, primarySubscriptionKind, looksLikeSubscription, providerMatchesModel, modelQuotaSource, modelQuotaMeter, meterPaint, modelQuotaTitle, modelQuotaFailurePaint, modelQuotaFailTitle, modelQuotaStaleSuffix, dockCellBudget, dockMinColumns, dockDetail, largestRemainderPct, applyModelRail, planColor, planKeyOf, fmtMoney, QuotaLine, PanelFoot, liveReset, normalizeQuotaTimestamps, parseSeconds, PeakPanel, PeakFooterDot, RestartFooterButton, openRestartDialog, disposeRestart, restartStep, restartPollDelay, restartProgressSteps, restartCapsOf, restartProgressActions, quotaStepRefreshDue, useModelQuota, deepseekPeakStatus, HeaderChip, SettingsPage, DeepseekPeakChip, ActivityRow, childActivityRows, childElapsed, CostRow, estimateCost, quotaFreshness, pickFoldLevel, QuotaSource, QUOTA_SOURCES, QuotaChip, QuotaUnavailable, quotaState, fmtRetryIn, contextUsage, ContextPanel, formatTokens, noteFault, noteWire, isOwnEntry, healthState, HealthBanner, WIRE_EXPECTED, quotaAdvice, STR, resetSentence, resetSentenceParts, resetKindOfName, modelCatalogReader, resetKindsFromCatalog, quotaRequest, publishConfig, apiSetConfig, windowTimePct, windowPace, chipSegment, panelBar, subagentCostSummary, budgetProgress, unwrapWorkspacePath, GitLine, McpAlertRow, isSafeProviderEndpointUrl, exportProviderTemplates, importProviderTemplates, setScope: function (scope) { settingsScope = scope } }')
   vm.runInNewContext(source, context)
   exported.setScope(scope)
   return {
@@ -3265,4 +3265,255 @@ test('exportProviderTemplates and importProviderTemplates sanitize fields, rejec
   assert.equal(res.providers[0].label, 'Updated P0')
   assert.equal(res.providers[15].id, 'p15')
   h.unmount()
+})
+
+test('quotaFreshness distinguishes stale upstream dataAsOf and readWarning from local gateway check time', () => {
+  const h = harness(), now = 1798170000000
+  const fiveDaysAgo = now - 5 * 86400000
+  const staleSnap = h.quotaFreshness({ fetchedAt: now, dataAsOf: fiveDaysAgo, readWarning: 'renew-sign-in' }, 60000, null, now)
+  assert.equal(staleSnap.label, 'Captured 5d ago')
+  assert.equal(staleSnap.stale, true)
+  assert.equal(staleSnap.upstreamStale, true)
+  assert.equal(staleSnap.failed, false)
+  assert.match(staleSnap.title, /Captured /)
+  assert.match(staleSnap.title, /gateway checked /)
+  assert.match(staleSnap.title, /Sign-in needs renewal/)
+
+  // Within 60s gap and no warning: keep standard Updated label and upstreamStale=false
+  const freshSnap = h.quotaFreshness({ fetchedAt: now - 5000, dataAsOf: now - 30000 }, 60000, null, now)
+  assert.equal(freshSnap.label, 'Updated 30s ago')
+  assert.equal(freshSnap.upstreamStale, false)
+
+  // Gap >= 10m without readWarning still flags upstreamStale
+  const delayed = h.quotaFreshness({ fetchedAt: now, dataAsOf: now - 15 * 60000 }, 60000, null, now)
+  assert.equal(delayed.label, 'Captured 15m ago')
+  assert.equal(delayed.upstreamStale, true)
+
+  // Missing dataAsOf behaves identically to before
+  const legacy = h.quotaFreshness({ fetchedAt: now - 10000 }, 60000, null, now)
+  assert.equal(legacy.label, 'Updated 10s ago')
+  assert.equal(legacy.upstreamStale, false)
+  h.unmount()
+})
+
+test('normalizeQuotaTimestamps shifts fetchedAt, dataAsOf, and nested accounts timestamps by clock skew', () => {
+  const h = harness()
+  const serverNow = 1798170010000
+  const receivedAt = 1798170000000
+  const skew = serverNow - receivedAt
+  const normalized = h.normalizeQuotaTimestamps({
+    ok: true,
+    serverNow,
+    data: {
+      fetchedAt: serverNow - 1000,
+      dataAsOf: serverNow - 5 * 86400000,
+      accounts: [
+        { fileName: 'magpie:a', fetchedAt: serverNow - 2000, dataAsOf: serverNow - 4 * 86400000 },
+        { fileName: 'magpie:b', fetchedAt: serverNow - 3000, dataAsOf: serverNow - 3 * 86400000 },
+      ],
+    },
+  }, receivedAt)
+  assert.equal('serverNow' in normalized, false)
+  assert.equal(normalized.data.fetchedAt, receivedAt - 1000)
+  assert.equal(normalized.data.dataAsOf, receivedAt - 5 * 86400000)
+  assert.equal(normalized.data.accounts[0].fetchedAt, receivedAt - 2000)
+  assert.equal(normalized.data.accounts[0].dataAsOf, receivedAt - 4 * 86400000)
+  assert.equal(normalized.data.accounts[1].fetchedAt, serverNow - 3000 - skew)
+  assert.equal(normalized.data.accounts[1].dataAsOf, serverNow - 3 * 86400000 - skew)
+  h.unmount()
+})
+
+test('QuotaLine renders per-account and single-account readWarnings, anchors liveReset to fetchedAt, and shows Refreshing state', () => {
+  const h = harness()
+  const now = 1798170000000
+  const fiveDaysAgo = now - 5 * 86400000
+  const twoDaysSec = 2 * 86400
+
+  // liveReset anchors to fetchedAt (fresh), never dataAsOf (5d old)
+  assert.equal(h.liveReset(twoDaysSec, now, now), twoDaysSec)
+  assert.equal(h.liveReset(twoDaysSec, fiveDaysAgo, now), 0)
+
+  // Multi-account panel shows per-account readWarning and Captured age while preserving reset countdown
+  const multiProps = {
+    kind: 'antigravity',
+    now,
+    ttlMs: 60000,
+    refreshing: false,
+    refresh() {},
+    data: {
+      style: 'windows',
+      source: 'magpie',
+      selectedFileName: 'magpie:one@example.invalid',
+      fetchedAt: now,
+      dataAsOf: fiveDaysAgo,
+      readWarning: 'renew-sign-in',
+      windows: [{ id: 'gemini-weekly', group: 'gemini', minutes: 10080, usedPercent: 0, remainingPercent: 100, resetInSec: twoDaysSec }],
+      accounts: [
+        {
+          fileName: 'magpie:one@example.invalid',
+          email: 'one@example.invalid',
+          status: 'available',
+          fetchedAt: now,
+          dataAsOf: fiveDaysAgo,
+          readWarning: 'renew-sign-in',
+          windows: [{ id: 'gemini-weekly', group: 'gemini', minutes: 10080, usedPercent: 0, remainingPercent: 100, resetInSec: twoDaysSec }],
+        },
+        {
+          fileName: 'magpie:two@example.invalid',
+          email: 'two@example.invalid',
+          status: 'available',
+          fetchedAt: now,
+          dataAsOf: fiveDaysAgo,
+          readWarning: 'deferred',
+          windows: [{ id: 'gemini-weekly', group: 'gemini', minutes: 10080, usedPercent: 0, remainingPercent: 100, resetInSec: twoDaysSec }],
+        },
+      ],
+    },
+  }
+  let view = h.renderComponent(h.QuotaLine, multiProps)
+  view.children[0].props.onClick()
+  view = h.renderComponent(h.QuotaLine, multiProps)
+  const panel = view.children[1].children[0]
+  const accts = descendants(panel, node => node.props?.className === 'slp-acct')
+  assert.equal(accts.length, 2)
+  const warnNotes = descendants(panel, node => typeof node.props?.className === 'string' && node.props.className.includes('slp-panel-note'))
+  const texts = warnNotes.map(n => Array.isArray(n.children) ? n.children.join('') : String(n.children || ''))
+  assert.ok(texts.some(s => s.includes('Sign-in needs renewal') && s.includes('Captured 5d ago')))
+  assert.ok(texts.some(s => s.includes('Deferred in background') && s.includes('Captured 5d ago')))
+  const resets = descendants(accts[0], node => node.props?.className === 'slp-bar-reset')
+  assert.equal(resets.length, 1, 'liveReset stays anchored to fetchedAt so reset countdown remains visible')
+  assert.match(resets[0].children.join(''), /2\.0d/)
+
+  // Single-account panel includes readWarning in body and chip title
+  const h2 = harness()
+  const singleProps = {
+    kind: 'codex',
+    now,
+    ttlMs: 60000,
+    refreshing: true,
+    refresh() {},
+    data: {
+      style: 'windows',
+      source: 'magpie',
+      fetchedAt: now,
+      dataAsOf: fiveDaysAgo,
+      readWarning: 'deferred',
+      windows: [{ id: 'primary', minutes: 300, usedPercent: 25, remainingPercent: 75, resetInSec: 3600 }],
+    },
+  }
+  let singleView = h2.renderComponent(h2.QuotaLine, singleProps)
+  assert.match(singleView.children[0].props.title, /Deferred in background/)
+  singleView.children[0].props.onClick()
+  singleView = h2.renderComponent(h2.QuotaLine, singleProps)
+  const singlePanel = singleView.children[1].children[0]
+  const singleNotes = descendants(singlePanel, node => typeof node.props?.className === 'string' && node.props.className.includes('slp-panel-note'))
+  assert.ok(singleNotes.some(n => (Array.isArray(n.children) ? n.children.join('') : String(n.children || '')).includes('Deferred in background')))
+  h2.unmount()
+
+  // PanelFoot button is disabled with aria-busy and "Refreshing…" when refreshing=true
+  const busyFoot = h.PanelFoot({ source: 'magpie', fetchedAt: now, dataAsOf: fiveDaysAgo, readWarning: 'renew-sign-in', ttlMs: 60000, now, refreshing: true, refresh() {} })
+  const busyBtn = descendants(busyFoot, node => node.type === 'button')[0]
+  assert.equal(busyBtn.props.disabled, true)
+  assert.equal(busyBtn.props['aria-busy'], 'true')
+  assert.equal(busyBtn.children.join(''), 'Refreshing…')
+
+  const idleFoot = h.PanelFoot({ source: 'magpie', fetchedAt: now, ttlMs: 60000, now, refreshing: false, refresh() {} })
+  const idleBtn = descendants(idleFoot, node => node.type === 'button')[0]
+  assert.equal(idleBtn.props.disabled, false)
+  assert.equal(idleBtn.props['aria-busy'], undefined)
+  assert.equal(idleBtn.children.join(''), 'Refresh')
+  h.unmount()
+})
+
+test('McpAlertRow throttles rapid focus refreshes, refreshes on demand, and aborts in-flight requests on unmount', () => {
+  let wall = 1798170000000
+  const calls = []
+  const h = harness({ wallTime: wall })
+  const savedDateNow = Date.now
+  const origFetch = global.fetch
+  const origAbort = global.AbortController
+  let fetchCalls = 0
+  const activeSignals = []
+  // Inject controlled fetch & AbortController into the harness via test override?
+  // Use a dedicated vm run via renderIsolated? No, harness runs with global fetch unset; set via helper below.
+  Date.now = () => wall
+  try {
+    const fs = require('node:fs')
+    const vm = require('node:vm')
+    const states = [], refs = [], effects = [], pending = [], winEvents = new Map(), docEvents = new Map()
+    let cursor = 0, exported
+    const React = {
+      createElement(type, props, ...children) { return { type, props, children } },
+      useState(initial) { const i = cursor++; if (!(i in states)) states[i] = typeof initial === 'function' ? initial() : initial; return [states[i], v => { states[i] = typeof v === 'function' ? v(states[i]) : v }] },
+      useRef(initial) { const i = cursor++; return refs[i] || (refs[i] = { current: initial }) },
+      useMemo(fn, deps) { const i = cursor++; const old = refs[i]; if (!old || deps.some((v, n) => !Object.is(v, old.deps[n]))) refs[i] = { deps, value: fn() }; return refs[i].value },
+      memo: c => c,
+      useEffect(fn, deps) { const i = cursor++; const old = effects[i]; if (!old || deps.some((v, n) => !Object.is(v, old.deps[n]))) pending.push(() => { old?.cleanup?.(); effects[i] = { deps, cleanup: fn() } }) },
+    }
+    const fetchMock = (url, opts = {}) => {
+      fetchCalls++
+      calls.push({ url, signal: opts.signal })
+      activeSignals.push(opts.signal)
+      return new Promise(() => {})
+    }
+    const context = {
+      console, Math, Date, JSON, Object, Array, Number, String, Boolean, RegExp, Error, Promise, Map, Set, URL, parseInt, parseFloat, isNaN, isFinite,
+      AbortController: origAbort, fetch: fetchMock,
+      setTimeout: () => 1, clearTimeout: () => {}, setInterval: () => 1, clearInterval: () => {},
+      window: {
+        __ModuleLoader__: { load(e) { exported = e.factory(n => n === 'react' ? React : n.includes('react-dom') ? { createPortal: a => a } : { MenuSurface: 'MenuSurface', useAnchoredPosition: () => null }) } },
+        navigator: { onLine: true },
+        addEventListener(name, fn) { if (!winEvents.has(name)) winEvents.set(name, new Set()); winEvents.get(name).add(fn) },
+        removeEventListener(name, fn) { winEvents.get(name)?.delete(fn) },
+      },
+      document: {
+        hidden: false, visibilityState: 'visible',
+        addEventListener(name, fn) { if (!docEvents.has(name)) docEvents.set(name, new Set()); docEvents.get(name).add(fn) },
+        removeEventListener(name, fn) { docEvents.get(name)?.delete(fn) },
+        createElement: () => ({ style: {}, setAttribute() {} }), head: { appendChild() {} }, getElementById: () => null, body: {},
+      },
+    }
+    const src = fs.readFileSync(require.resolve('../lib/client'), 'utf8').replace('return module.exports', 'return { McpAlertRow, CostRow }')
+    vm.runInNewContext(src, context)
+    const render = (C, p) => { cursor = 0; const r = C(p); while (pending.length) pending.shift()(); return r }
+
+    render(exported.McpAlertRow, { config: { enabled: true, showMcpAlert: true } })
+    assert.equal(fetchCalls, 1)
+    assert.equal(calls[0].url, '/statusline/api/mcp-status')
+
+    // Rapid focus within 5s is throttled
+    wall += 2000
+    winEvents.get('focus').forEach(fn => fn())
+    assert.equal(fetchCalls, 1)
+
+    // Focus past 5s triggers refresh and aborts the previous in-flight request
+    wall += 4000
+    winEvents.get('focus').forEach(fn => fn())
+    assert.equal(fetchCalls, 2)
+    assert.equal(calls[0].signal.aborted, true)
+    assert.equal(calls[1].signal.aborted, false)
+
+    // Unmount aborts the latest in-flight request
+    effects.forEach(e => e?.cleanup?.())
+    assert.equal(calls[1].signal.aborted, true)
+
+    // CostRow (useTodaySpend) aborts in-flight /statusline/api/today-spend?days=7 on close/unmount
+    states.length = 0; refs.length = 0; effects.length = 0; pending.length = 0; calls.length = 0
+    const costProps = {
+      useProjection: () => ({ session: { amountUsd: 1, pricedMessages: 1, unpricedMessages: 0 } }),
+    }
+    const closed = render(exported.CostRow, costProps)
+    assert.equal(calls.length, 0, 'today-spend is not fetched while cost panel is closed')
+    closed.children[0].props.onClick()
+    render(exported.CostRow, costProps)
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url, '/statusline/api/today-spend?days=7')
+    assert.equal(calls[0].signal.aborted, false)
+    effects.forEach(e => e?.cleanup?.())
+    assert.equal(calls[0].signal.aborted, true)
+  } finally {
+    Date.now = savedDateNow
+    global.fetch = origFetch
+    h.unmount()
+  }
 })

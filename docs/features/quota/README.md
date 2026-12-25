@@ -104,7 +104,17 @@ Expiry alone never polls. A refresh comes from one of:
   cache window, or while a retry is scheduled, sends nothing; an in-flight request
   coalesces at most one trailing refresh;
 - the page becoming visible or coming back online;
-- the refresh button, which bypasses a successful cache but still respects error backoff.
+- the refresh button, which bypasses a successful cache (including `magpiePool`'s 3 s
+  cache and, for loopback Magpie, invokes `magpie quota refresh <provider> --json`
+  with a 14 s timeout while showing a disabled `Refreshing…` button) but still
+  respects error backoff.
+
+When a gateway source returns an older upstream snapshot (`dataAsOf`) or a sanitized
+`readWarning` (`renew-sign-in`, `rate-limit`, `read-error`, `deferred`), the panel
+footer displays the capture age (`Captured … ago`) instead of the local gateway check
+time, marks it stale when delayed by ≥ 10 minutes or flagged with a warning, and lists
+the warning note under the affected account or panel. Reset countdowns stay anchored
+to `fetchedAt`.
 
 Failures retry at most three times: after 15/30/60 s for `network`, `timeout` and `busy`
 (`QUOTA_RETRYABLE`), and 60/120/240 s for `rate-limit`, so the browser stays behind the

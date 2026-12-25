@@ -345,9 +345,10 @@
       return React.createElement('div', { className: 'slp-panel-foot' },
         React.createElement('span', { className: 'slp-panel-meta' },
           React.createElement(QuotaSource, { source: props.source }),
-          React.createElement(QuotaFreshness, { data: { fetchedAt: props.fetchedAt }, ttlMs: props.ttlMs, staleError: props.staleError, now: props.now })),
+          React.createElement(QuotaFreshness, { data: { fetchedAt: props.fetchedAt, dataAsOf: props.dataAsOf, readWarning: props.readWarning }, ttlMs: props.ttlMs, staleError: props.staleError, now: props.now })),
         props.refresh ? React.createElement('button', { type: 'button', className: 'slp-link-btn',
-          onClick: function (e) { e.stopPropagation(); props.refresh() } }, t('refreshNow')) : null)
+          disabled: !!props.refreshing, 'aria-busy': props.refreshing ? 'true' : undefined,
+          onClick: function (e) { e.stopPropagation(); props.refresh() } }, t(props.refreshing ? 'refreshing' : 'refreshNow')) : null)
     }
     function percentMode(props) { return props && props.mode === 'left' ? 'left' : 'used' }
     // percentRows: the panel lists percentages, so its heading names how they read.
@@ -364,7 +365,7 @@
         statusText ? React.createElement('p', { className: 'slp-panel-status', 'data-state': status.state },
           (status.reason ? quotaReasonDetail(status.reason) + ' · ' : '') + statusText) : null,
         status.reason ? React.createElement('p', { className: 'slp-panel-advice', 'data-state': status.state }, quotaAdvice(status.reason)) : null,
-        React.createElement(PanelFoot, { source: props.data && props.data.source, fetchedAt: fetchedAt, ttlMs: props.ttlMs, staleError: props.staleError, now: props.now, refresh: props.refresh }))
+        React.createElement(PanelFoot, { source: props.data && props.data.source, fetchedAt: fetchedAt, dataAsOf: props.data && props.data.dataAsOf, readWarning: props.data && props.data.readWarning, ttlMs: props.ttlMs, staleError: props.staleError, now: props.now, refreshing: props.refreshing, refresh: props.refresh }))
     }
     // Chip button + details panel. The freshness tooltip and a "!" for a
     // failed refresh (still showing the last good data) are added here.

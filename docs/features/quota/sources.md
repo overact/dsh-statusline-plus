@@ -210,6 +210,20 @@ Shape sources: durandom/token-burn and steipete/CodexBar (Claude), raycast/exten
   `creditAggregate`.
 - `magpie-quota` answers one subscription by `id` (a model namespace or gateway
   provider, exact name first, then a `-` prefix either way) or the whole list.
+- Upstream freshness and read warnings: `parseMagpieAntigravity`, `parseMagpieCodex`
+  and `parseMagpieSubscriptions` keep `fetchedAt: now` (so `liveReset` stays anchored
+  to `secondsUntil(..., now)`) while passing through `dataAsOf` (from `row.asOf` or
+  `row.readAt`), `magpieProvider`, and a sanitized `readWarning` code
+  (`renew-sign-in`, `rate-limit`, `read-error`, or `deferred` when
+  `row.readDeferred === true`). Raw `readError` text never reaches the browser.
+- Manual-refresh linkage: `GET /v1/magpie/quotas` only reads Magpie's current cache,
+  so deferred or sign-in-expired accounts (such as `agy-cli`) stay stale on passive
+  polls. When the user clicks **Refresh** (`force: true`) on a single chip backed by a
+  loopback Magpie URL, `createMagpieRefresher` invokes
+  `magpie quota refresh <provider> --json` (single-flight per provider, 14 s timeout,
+  skipped cleanly when the `magpie` binary is absent or the URL is non-loopback),
+  then re-reads `/v1/magpie/quotas` bypassing `magpiePool`'s 3 s cache. Background
+  reads and the list-all `magpie-quota` call never spawn the CLI.
 - Selection is described in **Reading order**.
 - DSH login: `credentials.readRecord('llm-pi-ai/openai-codex')`. The grant's shape
   is owned by the login plugin and unpublished, so an unexpected shape reads as

@@ -41,12 +41,21 @@
         var statusClass = isCurrent ? ' slp-acct-current' : acct.error || acct.status === 'exhausted' ? ' slp-err' : ''
         var head = [acct.email || acct.accountLabel || acct.fileName, '#' + (idx + 1)]
         if (acct.priority !== undefined && acct.priority !== null) head.push(tf('antigravityPriority', { n: acct.priority }))
+        var warnText = magpieReadWarningText(acct.readWarning)
+        var acctAsOf = quotaNumber(acct.dataAsOf)
+        var acctFetched = quotaNumber(acct.fetchedAt || data.fetchedAt)
+        var gapMs = acctAsOf !== null && acctFetched !== null ? Math.max(0, acctFetched - acctAsOf) : 0
+        var asOfNote = acctAsOf !== null && acctAsOf > 0 && ((warnText && gapMs >= 60000) || gapMs >= 10 * 60 * 1000)
+          ? tf('quotaAsOfAge', { age: fmtAge(((props.now === undefined ? Date.now() : props.now) - acctAsOf) / 1000) })
+          : ''
+        var acctNote = [warnText, asOfNote].filter(Boolean).join(' · ')
         return React.createElement('div', { key: acct.fileName || acct.email || String(idx), className: 'slp-acct' },
           React.createElement('div', { className: 'slp-acct-head' },
             React.createElement('span', null, head.filter(Boolean).join(' · ')),
             React.createElement('span', { className: 'slp-acct-state' + statusClass }, t(statusKey))),
           acct.error ? React.createElement('p', { key: 'err', className: 'slp-panel-note slp-err' }, t('antigravityFetchFail') + acct.error)
-            : windowBars(acct, acct.fetchedAt || data.fetchedAt, props, fallback))
+            : windowBars(acct, acct.fetchedAt || data.fetchedAt, props, fallback),
+          !acct.error && acctNote ? React.createElement('p', { key: 'warn', className: 'slp-panel-note' + (acct.readWarning && acct.readWarning !== 'deferred' ? ' slp-warn' : '') }, acctNote) : null)
       })
     }
     function quotaNotes(data) {
@@ -79,6 +88,15 @@
       var notes = quotaNotes(data)
       if (data.geminiHidden) notes.push(t('antigravityGeminiHidden'))
       rows = rows.concat(notes.map(function (note, index) { return React.createElement('p', { key: 'note' + index, className: 'slp-panel-note' }, note) }))
+      if (data.readWarning) {
+        var readWarnText = magpieReadWarningText(data.readWarning)
+        if (readWarnText) {
+          titles.push(readWarnText)
+          if (!manyAccounts) {
+            rows.push(React.createElement('p', { key: 'read-warn', className: 'slp-panel-note' + (data.readWarning !== 'deferred' ? ' slp-warn' : '') }, readWarnText))
+          }
+        }
+      }
       if (data.email) titles.unshift((data.priority !== undefined ? tf('antigravityPriority', { n: data.priority }) + ': ' : '') + data.email)
       return { segs: segs, rows: rows, titles: titles.concat(notes), manyAccounts: manyAccounts }
     }
