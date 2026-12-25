@@ -35,9 +35,9 @@ async function fixture(options) {
   attach('statusline-plus', fiber)
   return { ctx, fiber, routes, entries: attach.entries, admissions: () => admitted, close: () => ctx.fiber.dispose() }
 }
-async function call(route, body = {}, method = 'POST', peer) {
+async function call(route, body = {}, method = 'POST', peer, url) {
   const req = new EventEmitter(), res = new EventEmitter()
-  Object.assign(req, { method, headers: { host: 'localhost', origin: 'http://localhost', 'content-type': 'application/json' } })
+  Object.assign(req, { method, ...(url ? { url } : {}), headers: { host: 'localhost', origin: 'http://localhost', 'content-type': 'application/json' } })
   Object.assign(res, { setHeader() {}, writeHead(status) { this.status = status }, end(text) { this.value = JSON.parse(text); this.writableEnded = true } })
   const pending = peer === undefined ? route(req, res) : route(req, res, peer)
   req.emit('data', JSON.stringify(body)); req.emit('end')
@@ -603,4 +603,103 @@ test('account quota routes keep their stable error codes and Codex result shape'
   const failing = await fixture(); t.after(failing.close)
   assert.deepEqual((await call(failing.routes.get('/statusline/api/codex-quota'))).value, { ok: false, error: 'network' },
     'an unexpected error message never reaches the browser')
+})
+
+test('/statusline/api/mcp-status handles absent service, disabled setting, errors, and redacts lastError', async t => {
+  const f = await fixture(); t.after(f.close)
+  const route = f.routes.get('/statusline/api/mcp-status')
+  assert.deepEqual((await call(route, {}, 'GET')).value, { ok: true, data: { supported: false, total: 0, unhealthy: [] } })
+
+  const secret = 'sk-secret-url-token-must-never-leak'
+  let mode = 'list'
+  f.ctx.provide('mcpManager', {
+    async list() {
+      if (mode === 'throw') throw new Error('boom ' + secret)
+      return [
+        { name: 'ok-connected', configured: true, status: { state: 'connected' } },
+        { name: 'ok-disabled', configured: true, status: { state: 'disabled' } },
+        { name: 'ok-connecting', configured: true, status: { state: 'connecting' } },
+        { name: 'unconfigured', configured: false, status: { state: 'error', reason: 'ignored' } },
+        { name: 'broken-srv', configured: true, status: { state: 'error', reason: 'timeout', lastError: 'https://secret.example?token=' + secret } },
+      ]
+    },
+  })
+  const ok = (await call(route, {}, 'GET')).value
+  assert.deepEqual(ok, {
+    ok: true,
+    data: {
+      supported: true,
+      total: 4,
+      unhealthy: [{ name: 'broken-srv', state: 'error', reason: 'timeout' }],
+    },
+  })
+  assert.ok(!JSON.stringify(ok).includes(secret), 'lastError must never leak to the browser')
+  assert.ok(!JSON.stringify(ok).includes('lastError'))
+
+  mode = 'throw'
+  assert.deepEqual((await call(route, {}, 'GET')).value, {
+    ok: true,
+    data: { supported: true, total: 0, unhealthy: [], error: 'unavailable' },
+  })
+
+  await f.ctx.settings.update('statusline-plus', { showMcpAlert: false })
+  assert.deepEqual((await call(route, {}, 'GET')).value, { ok: false, error: 'disabled' })
+})
+
+test('/statusline/api/today-spend?days=7 returns 7-day history cached independently of days=1', async t => {
+  const f = await fixture(); t.after(f.close)
+  const id = '77777777-7777-4777-8777-777777777777'
+  let filterCalls = 0
+  f.ctx.provide('sessionQuery', {
+    async filterSessions() {
+      filterCalls++
+      return [{ header: { id: 'session-' + id, createdAt: Date.now() }, live: true }]
+    },
+    async readSession(requested) {
+      if (requested !== 'session-' + id) throw new Error('not found')
+      return {
+        inheritedEventCount: 0,
+        events: [
+          { type: 'assistant/message', seq: 1, time: Date.now(), data: { turn: 1, step: 1, message: { source: { provider: 'deepseek', model: 'deepseek-flash' } }, usage: { inputTokens: 1000, outputTokens: 1000, cacheReadTokens: 0 } } },
+        ],
+      }
+    },
+  })
+  const route = f.routes.get('/statusline/api/today-spend')
+  const seven = (await call(route, {}, 'GET', undefined, '/statusline/api/today-spend?days=7')).value
+  assert.equal(seven.ok, true)
+  assert.equal(seven.data.supported, true)
+  assert.equal(seven.data.history.length, 7)
+  assert.equal(seven.data.counted, 1)
+  assert.equal(filterCalls, 1)
+
+  // Cached hit for days=7 does not re-query.
+  const sevenAgain = (await call(route, {}, 'GET', undefined, '/statusline/api/today-spend?days=7')).value
+  assert.equal(sevenAgain.data.history.length, 7)
+  assert.equal(filterCalls, 1)
+
+  // days=1 uses its own cache slot and omits history.
+  const one = (await call(route, {}, 'GET', undefined, '/statusline/api/today-spend')).value
+  assert.equal(one.ok, true)
+  assert.equal('history' in one.data, false)
+  assert.equal(filterCalls, 2)
+})
+
+test('/statusline/api/session-model falls back to sessionQuery.readSession for cold SQLite sessions', async t => {
+  const f = await fixture(); t.after(f.close)
+  const id = '88888888-8888-4888-8888-888888888888'
+  f.ctx.provide('sessionQuery', {
+    async readSession(requested) {
+      if (requested === 'session-' + id) {
+        return {
+          events: [
+            { type: 'request/header', data: { header: { config: { provider: 'deepseek', model: 'deepseek-v4-pro' } } } },
+          ],
+        }
+      }
+      throw new Error('not found')
+    },
+  })
+  const res = await call(f.routes.get('/statusline/api/session-model'), { sessionId: id })
+  assert.deepEqual(res.value, { ok: true, data: { provider: 'deepseek', model: 'deepseek-v4-pro' } })
 })
