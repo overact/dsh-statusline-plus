@@ -6,7 +6,7 @@ const { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } = re
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 
-const { runHostUpdate, runCommand, validateSpec, officialProfilePlugins } = require('../lib/host-update-runner.js')
+const { runHostUpdate, runCommand, validateSpec, officialProfilePlugins, dshBinPath } = require('../lib/host-update-runner.js')
 
 function tempDir() {
   return realpathSync(mkdtempSync(join(tmpdir(), 'slp-runner-')))
@@ -337,4 +337,63 @@ test('the spec rejects a version, unit or profile that could reach a shell bound
   assert.throws(() => validateSpec(specFor('/tmp', { profile: '../web' })), /invalid-profile/)
   assert.throws(() => validateSpec(specFor('/tmp', { root: 'relative' })), /invalid-spec/)
   assert.throws(() => validateSpec(specFor('/tmp', { prefix: 'relative' })), /invalid-spec/)
+})
+
+test('dshBinPath resolves bin object, string bin and rejects escapes or missing manifests', () => {
+  const makeRoot = pkg => {
+    const root = tempDir()
+    const pkgDir = join(root, '@deepseek-ai', 'dsh')
+    mkdirSync(pkgDir, { recursive: true })
+    if (pkg !== undefined) writeFileSync(join(pkgDir, 'package.json'), JSON.stringify(pkg))
+    return { root, pkgDir, fallback: join(pkgDir, 'lib', 'bin.js') }
+  }
+  const obj = makeRoot({ bin: { dsh: './dist/cli.js' } })
+  assert.equal(dshBinPath(obj.root), join(obj.pkgDir, 'dist', 'cli.js'))
+
+  const str = makeRoot({ bin: 'bin/dsh.mjs' })
+  assert.equal(dshBinPath(str.root), join(str.pkgDir, 'bin', 'dsh.mjs'))
+
+  const escape = makeRoot({ bin: { dsh: '../evil.js' } })
+  assert.equal(dshBinPath(escape.root), escape.fallback)
+
+  const nestedEscape = makeRoot({ bin: 'lib/../../evil.js' })
+  assert.equal(dshBinPath(nestedEscape.root), nestedEscape.fallback)
+
+  const abs = makeRoot({ bin: { dsh: '/usr/bin/dsh' } })
+  assert.equal(dshBinPath(abs.root), abs.fallback)
+
+  const self = makeRoot({ bin: '.' })
+  assert.equal(dshBinPath(self.root), self.fallback)
+
+  const missing = makeRoot(undefined)
+  assert.equal(dshBinPath(missing.root), missing.fallback)
+})
+
+test('runHostUpdate uses the resolved package.json bin path for profile commands', async () => {
+  const root = tempDir()
+  profileFiles(root, { '@deepseek-ai/dsh-subagent-claude-code': '^0.2.2-rc.1' })
+  const customBin = join(root, '@deepseek-ai', 'dsh', 'dist', 'entry.js')
+  const nodeCalls = []
+  let clock = 0
+  const run = async (command, args) => {
+    if (command === 'systemctl') {
+      if (args.includes('show')) return { code: 0, output: 'ActiveState=active\nSubState=running\nMainPID=42\n' }
+      return { code: 0, output: '' }
+    }
+    if (command === 'npm') {
+      const dir = join(root, '@deepseek-ai', 'dsh')
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.2.2', bin: { dsh: './dist/entry.js' } }))
+      return { code: 0, output: '' }
+    }
+    if (command === 'node') {
+      nodeCalls.push(args)
+      return { code: 0, output: '' }
+    }
+    throw new Error('unexpected command: ' + command)
+  }
+  const result = await runHostUpdate(specFor(root), { run, sleep: async ms => { clock += ms }, now: () => clock })
+  assert.equal(result.ok, true)
+  assert.ok(nodeCalls.length >= 2)
+  assert.ok(nodeCalls.every(args => args[0] === customBin), 'every dsh CLI invocation uses the resolved bin path')
 })

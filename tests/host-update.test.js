@@ -7,7 +7,7 @@ const { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFi
 const { tmpdir } = require('node:os')
 const { join } = require('node:path')
 
-const { HOST_PACKAGE, hostPackageDir, resolveHostInstall, createHostUpdater, globalPrefix, updatePath } = require('../lib/host-update.js')
+const { HOST_PACKAGE, hostPackageDir, resolveHostInstall, createHostUpdater, fetchVersionManifest, globalPrefix, updatePath } = require('../lib/host-update.js')
 const { createRestartController, restartState } = require('../lib/restart.js')
 
 /** A fake global npm root holding @deepseek-ai/dsh at `version`, plus its bin symlink. */
@@ -24,6 +24,7 @@ function globalRoot(version) {
 }
 
 const supported = (dir, version, root = '/x') => async () => ({ supported: true, dir, root, version })
+const noNodeConstraint = async version => ({ version, engines: null })
 
 test('the Host package is found through the dsh symlink', () => {
   const host = globalRoot('0.2.2')
@@ -46,7 +47,7 @@ test('only the global npm install of the running Host can update itself', async 
 
 test('an update is offered only for a newer version, and the answer is cached', async () => {
   let reads = 0
-  const updater = createHostUpdater({ resolve: supported('/x', '0.2.2-rc.1'), latest: async () => { reads++; return { version: '0.2.2' } } })
+  const updater = createHostUpdater({ resolve: supported('/x', '0.2.2-rc.1'), latest: async () => { reads++; return { version: '0.2.2' } }, versionManifest: noNodeConstraint })
   assert.deepEqual(await updater.check(), { supported: true, installed: '0.2.2-rc.1', latest: '0.2.2', available: true })
   await updater.check()
   assert.equal(reads, 1)
@@ -93,6 +94,7 @@ test('an update starts one transient systemd helper for the offered version', as
   const updater = createHostUpdater({
     resolve: supported(host.dir, '0.2.2-rc.1', host.root),
     latest: async () => ({ version: '0.2.2' }),
+    versionManifest: noNodeConstraint,
     exec: fakeExec(),
     runCommand: launch.launch,
     paths,
@@ -142,6 +144,7 @@ test('a process that has not checked yet checks before deciding, and refuses an 
   const fresh = createHostUpdater({
     resolve: supported(host.dir, '0.2.2-rc.5', host.root),
     latest: async () => ({ version: '0.3.0-rc.1' }),
+    versionManifest: noNodeConstraint,
     exec: fakeExec(), runCommand: launch.launch, paths: tempPaths(),
   })
   const started = await fresh.start({ version: '0.3.0-rc.1', unit: 'dsh-web.service', jobId: 'job-2' })
@@ -163,6 +166,7 @@ test('an unavailable helper or a failed launch is recorded, never guessed', asyn
   const noHelper = createHostUpdater({
     resolve: supported(host.dir, '0.2.2-rc.1', host.root),
     latest: async () => ({ version: '0.2.2' }),
+    versionManifest: noNodeConstraint,
     exec: fakeExec({ available: false }),
     runCommand: fakeLaunch().launch,
     paths: tempPaths(),
@@ -174,6 +178,7 @@ test('an unavailable helper or a failed launch is recorded, never guessed', asyn
   const failing = createHostUpdater({
     resolve: supported(host.dir, '0.2.2-rc.1', host.root),
     latest: async () => ({ version: '0.2.2' }),
+    versionManifest: noNodeConstraint,
     exec: fakeExec(),
     runCommand: fakeLaunch({ code: 1, output: 'unit refused' }).launch,
     paths,
@@ -191,6 +196,7 @@ test('the start validates the unit and the newer installed version', async () =>
   const updater = createHostUpdater({
     resolve: async () => ({ supported: true, dir: '/x', root: '/x', version: installed }),
     latest: async () => ({ version: '0.2.2' }),
+    versionManifest: noNodeConstraint,
     exec: fakeExec(),
     runCommand: fakeLaunch().launch,
     paths: tempPaths(),
@@ -245,4 +251,76 @@ test('no unit, no DSH update: it would need a restart nobody can perform', async
   const controller = createRestartController({ ctx: { get: () => undefined }, unit: null, hostUpdater: { check: async () => ({ available: true }) } })
   assert.deepEqual(controller.request('update', { version: '0.2.2' }), { ok: false, error: 'update-unavailable' })
   assert.equal(await controller.updateStatus(), null)
+})
+
+test('engines.node blocks an incompatible DSH update and start refuses with node-incompatible', async () => {
+  const launch = fakeLaunch()
+  const blocked = createHostUpdater({
+    resolve: supported('/x', '0.2.8', '/x'),
+    latest: async () => ({ version: '0.3.0' }),
+    versionManifest: async version => ({ version, engines: { node: '^24.22.3 || >=26.13.1' } }),
+    nodeVersion: '22.19.0',
+    exec: fakeExec(),
+    runCommand: launch.launch,
+    paths: tempPaths(),
+  })
+  assert.deepEqual(await blocked.check(), {
+    supported: true,
+    installed: '0.2.8',
+    latest: '0.3.0',
+    available: false,
+    nodeIncompatible: true,
+    requiredNode: '^24.22.3 || >=26.13.1',
+    currentNode: '22.19.0',
+  })
+  assert.deepEqual(await blocked.start({ version: '0.3.0', unit: 'dsh-web.service' }), { ok: false, error: 'node-incompatible' })
+  assert.equal(launch.calls.length, 0)
+
+  const allowed = createHostUpdater({
+    resolve: supported('/x', '0.2.8', '/x'),
+    latest: async () => ({ version: '0.3.0' }),
+    versionManifest: async version => ({ version, engines: { node: '^24.22.3 || >=26.13.1' } }),
+    nodeVersion: '24.22.3',
+  })
+  assert.deepEqual(await allowed.check(), {
+    supported: true,
+    installed: '0.2.8',
+    latest: '0.3.0',
+    available: true,
+  })
+
+  const manifestFailed = createHostUpdater({
+    resolve: supported('/x', '0.2.8', '/x'),
+    latest: async () => ({ version: '0.3.0' }),
+    versionManifest: async () => { throw new Error('offline') },
+    nodeVersion: '22.19.0',
+  })
+  assert.deepEqual(await manifestFailed.check(), {
+    supported: true,
+    installed: '0.2.8',
+    latest: '0.3.0',
+    available: true,
+  }, 'version manifest fetch failure gracefully allows the update')
+})
+
+test('fetchVersionManifest reads version and engines from the pinned manifest endpoint', async () => {
+  const previous = global.fetch
+  const seen = []
+  global.fetch = async url => {
+    seen.push(url)
+    if (url.endsWith('/0.3.0')) {
+      return { ok: true, status: 200, json: async () => ({ version: '0.3.0', engines: { node: '^24.22.3 || >=26.13.1' }, extra: true }) }
+    }
+    return { ok: false, status: 404, body: { cancel: async () => {} } }
+  }
+  try {
+    assert.deepEqual(await fetchVersionManifest({ registry: 'https://registry.example/', version: '0.3.0' }), {
+      version: '0.3.0',
+      engines: { node: '^24.22.3 || >=26.13.1' },
+    })
+    assert.equal(seen[0], 'https://registry.example/@deepseek-ai/dsh/0.3.0')
+    await assert.rejects(() => fetchVersionManifest({ registry: 'https://registry.example', version: '9.9.9' }), /registry 404/)
+  } finally {
+    global.fetch = previous
+  }
 })
