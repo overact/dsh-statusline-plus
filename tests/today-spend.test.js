@@ -8,7 +8,7 @@ const assert = require('node:assert/strict')
 const { mkdtempSync, writeFileSync, mkdirSync, utimesSync, rmSync } = require('node:fs')
 const { join } = require('node:path')
 const { tmpdir } = require('node:os')
-const { todaySpend, touchedLogs, billableEvents, startOfLocalDay } = require('../lib/today-spend.js')
+const { todaySpend, touchedLogs, billableEvents, startOfLocalDay, startOfLocalDaysAgo, localDateKey } = require('../lib/today-spend.js')
 
 const ID = { a: '11111111-1111-4111-8111-111111111111', b: '22222222-2222-4222-8222-222222222222',
   fork: '33333333-3333-4333-8333-333333333333', retry: '44444444-4444-4444-8444-444444444444',
@@ -222,5 +222,108 @@ test('todaySpend tries dirName first, falls back when null, and caches unchanged
     const second = await todaySpend({ query, root, now, sessionCache, schedule: { windows: [], holidays: {} } })
     assert.equal(seen.length, 2, 'unchanged session is served from sessionCache')
     assert.equal(second.cnyUnits, first.cnyUnits)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('SQLite-only sessions are discovered via filterSessions, sorted live-first, and live entries skip caching', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'slp-today-sqlite-'))
+  try {
+    const now = new Date(2026, 11, 12, 12, 0, 0).getTime()
+    const liveId = 'aaaa1111-1111-4111-8111-111111111111'
+    const coldNewId = 'bbbb2222-2222-4222-8222-222222222222'
+    const coldOldId = 'cccc3333-3333-4333-8333-333333333333'
+    const readOrder = []
+    let liveMessages = 1
+    const query = {
+      filterSessions: async () => [
+        { header: { id: 'session-' + coldOldId, createdAt: now - 300000 }, live: false },
+        { header: { id: 'session-' + liveId, createdAt: now - 600000 }, live: true },
+        { header: { id: 'session-' + coldNewId, createdAt: now - 100000 }, live: false },
+      ],
+      readSession: async id => {
+        readOrder.push(id)
+        const bare = id.replace(/^session-/, '')
+        if (bare === liveId) {
+          const events = []
+          for (let i = 1; i <= liveMessages; i++) events.push(MESSAGE(i, 1, { time: now }))
+          return { inheritedEventCount: 0, events }
+        }
+        return { inheritedEventCount: 0, events: [MESSAGE(1, 1, { time: now })] }
+      },
+    }
+    const sessionCache = new Map()
+    const first = await todaySpend({ query, root, now, sessionCache, schedule: OFF_PEAK_SCHEDULE })
+    assert.deepEqual(readOrder, ['session-' + liveId, 'session-' + coldNewId, 'session-' + coldOldId],
+      'live session is read first, then cold sessions newest-first')
+    assert.equal(first.sessions, 3)
+    assert.equal(first.counted, 3)
+    assert.equal(first.cnyUnits, 1500000)
+    assert.equal('history' in first, false, 'days=1 preserves exact return shape without history')
+    assert.equal(first.complete, true)
+
+    // Second pass: cold sessions come from cache, live session is re-read so spend stays fresh.
+    readOrder.length = 0
+    liveMessages = 2
+    const second = await todaySpend({ query, root, now, sessionCache, schedule: OFF_PEAK_SCHEDULE })
+    assert.deepEqual(readOrder, ['session-' + liveId])
+    assert.equal(second.cnyUnits, 2000000)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('JSONL fast-path skips untouched disk sessions even when filterSessions lists them', async () => {
+  const root = sessionsRoot([{ id: ID.today }, { id: ID.old, ageMs: 26 * 3600000 }])
+  try {
+    const now = Date.now()
+    const seen = []
+    const query = {
+      filterSessions: async () => [
+        { header: { id: 'session-' + ID.old, createdAt: now - 26 * 3600000 }, live: false },
+        { header: { id: 'session-' + ID.today, createdAt: now - 1000 }, live: false },
+      ],
+      readSession: async id => {
+        seen.push(id)
+        return { inheritedEventCount: 0, events: [MESSAGE(1, 1, { time: now })] }
+      },
+    }
+    const result = await todaySpend({ query, root, now, schedule: OFF_PEAK_SCHEDULE })
+    assert.deepEqual(seen, [ID.today], 'untouched disk session is not re-read through readSession')
+    assert.equal(result.sessions, 1)
+    assert.equal(result.counted, 1)
+    assert.equal(result.cnyUnits, 500000)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('days: 7 returns ordered 7-day history buckets and isolates today totals from earlier days', async () => {
+  const now = new Date(2026, 11, 12, 15, 0, 0).getTime()
+  const root = sessionsRoot([{ id: ID.a }])
+  try {
+    const todayNoon = new Date(2026, 11, 12, 12, 0, 0).getTime()
+    const yesterdayNoon = new Date(2026, 11, 11, 12, 0, 0).getTime()
+    const sixDaysAgoNoon = new Date(2026, 11, 6, 12, 0, 0).getTime()
+    const eightDaysAgoNoon = new Date(2026, 11, 4, 12, 0, 0).getTime()
+    const result = await todaySpend({
+      now, root, days: 7, schedule: OFF_PEAK_SCHEDULE,
+      query: queryOf([{ id: ID.a, value: { inheritedEventCount: 0, events: [
+        MESSAGE(1, 1, { time: eightDaysAgoNoon }), // outside 7-day window
+        MESSAGE(2, 1, { time: sixDaysAgoNoon }),   // oldest bucket
+        MESSAGE(3, 1, { time: yesterdayNoon }),    // yesterday bucket (must NOT affect today)
+        MESSAGE(4, 1, { time: yesterdayNoon, provider: 'unknown-vendor', model: 'mystery-1' }), // yesterday unpriced (must NOT affect today's complete/unpriced)
+        MESSAGE(5, 1, { time: todayNoon }),        // today
+      ] } }]),
+    })
+    assert.equal(result.cnyUnits, 500000, 'today totals include only today')
+    assert.equal(result.usdUnits, 0)
+    assert.equal(result.counted, 1)
+    assert.equal(result.unpriced, 0, 'yesterday unpriced request does not taint today')
+    assert.equal(result.complete, true)
+    assert.equal(result.history.length, 7)
+    assert.deepEqual(
+      result.history.map(b => b.date),
+      [6, 5, 4, 3, 2, 1, 0].map(d => localDateKey(startOfLocalDaysAgo(now, d))),
+    )
+    assert.deepEqual(result.history[0], { date: '2026-12-06', cnyUnits: 500000, usdUnits: 0, counted: 1 })
+    assert.deepEqual(result.history[5], { date: '2026-12-11', cnyUnits: 500000, usdUnits: 0, counted: 1 })
+    assert.deepEqual(result.history[6], { date: '2026-12-12', cnyUnits: 500000, usdUnits: 0, counted: 1 })
+    assert.deepEqual(result.history[1], { date: '2026-12-07', cnyUnits: 0, usdUnits: 0, counted: 0 })
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
