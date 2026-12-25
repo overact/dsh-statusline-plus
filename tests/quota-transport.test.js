@@ -3,8 +3,8 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const net = require('node:net')
 const http = require('node:http')
-const { getGlobalDispatcher } = require('undici')
-const { createQuotaDispatcher } = require('../lib/quota-transport.js')
+const { getGlobalDispatcher, EnvHttpProxyAgent } = require('undici')
+const { createQuotaDispatcher, selectQuotaDispatcher } = require('../lib/quota-transport.js')
 
 test('quota dispatcher applies its local connection window, reuses connections and honors cancellation', async t => {
   const defaults = [net.getDefaultAutoSelectFamily(), net.getDefaultAutoSelectFamilyAttemptTimeout(), getGlobalDispatcher()]
@@ -62,4 +62,78 @@ test('fetchQuotaJson returns error bodies, reads non-JSON as null and keeps canc
   const pending = fetchQuotaJson(url + '/hang', { ...options, signal: controller.signal })
   setTimeout(() => controller.abort(new Error('request-cancelled')), 20)
   await assert.rejects(pending, /request-cancelled/, 'cancellation is never mistaken for a bad body')
+})
+
+test('selectQuotaDispatcher defers to Host proxyRouteFor without owning its dispatcher', async t => {
+  const direct = createQuotaDispatcher()
+  let hostDestroyed = false
+  const hostDispatcher = {
+    destroyed: false,
+    destroy() { hostDestroyed = true },
+    close() { hostDestroyed = true },
+  }
+  const seen = []
+  const proxyRouteFor = url => {
+    seen.push(url.href)
+    return { proxied: true, proxy: 'http://127.0.0.1:7890', dispatcher: hostDispatcher }
+  }
+  assert.equal(selectQuotaDispatcher('https://api.example.com/usage', direct, { proxyRouteFor }), hostDispatcher)
+  assert.deepEqual(seen, ['https://api.example.com/usage'])
+  assert.equal(selectQuotaDispatcher('https://api.example.com/direct', direct, {
+    proxyRouteFor: () => ({ proxied: false }),
+    env: { HTTPS_PROXY: 'http://127.0.0.1:7890' },
+  }), direct, 'Host direct decision is authoritative over env fallback')
+  assert.equal(selectQuotaDispatcher('not a url', direct, { proxyRouteFor }), direct)
+  await direct.destroy()
+  assert.equal(direct.destroyed, true)
+  assert.equal(hostDestroyed, false, 'disposing the plugin never destroys the Host shared dispatcher')
+})
+
+test('selectQuotaDispatcher bypasses proxies for loopback hosts', async t => {
+  const direct = createQuotaDispatcher()
+  t.after(() => direct.destroy())
+  const hostDispatcher = { proxied: true }
+  const proxyRouteFor = () => { throw new Error('proxyRouteFor must not be called for loopback') }
+  const env = { HTTP_PROXY: 'http://127.0.0.1:7890', HTTPS_PROXY: 'http://127.0.0.1:7890' }
+  for (const url of [
+    'http://127.0.0.1:3425/v1/usage',
+    'http://localhost:3425/v1/usage',
+    'http://[::1]:3425/v1/usage',
+    'http://127.0.0.2:3425/v1/usage',
+  ]) {
+    assert.equal(selectQuotaDispatcher(url, direct, { proxyRouteFor, env }), direct, url)
+  }
+  // Confirm non-loopback still picks the Host dispatcher.
+  assert.equal(
+    selectQuotaDispatcher('https://api.openai.com/v1/usage', direct, {
+      proxyRouteFor: () => ({ proxied: true, dispatcher: hostDispatcher }),
+      env,
+    }),
+    hostDispatcher,
+  )
+})
+
+test('selectQuotaDispatcher falls back to EnvHttpProxyAgent when proxyRouteFor is absent and destroys it on teardown', async t => {
+  const direct = createQuotaDispatcher()
+  const env = { HTTPS_PROXY: 'http://127.0.0.1:7890' }
+  const first = selectQuotaDispatcher('https://api.example.com/a', direct, { proxyRouteFor: null, env })
+  const second = selectQuotaDispatcher('https://api.example.com/b', direct, { proxyRouteFor: null, env })
+  assert.ok(first instanceof EnvHttpProxyAgent, 'returns an EnvHttpProxyAgent for proxied HTTPS requests')
+  assert.equal(first, second, 'reuses one cached EnvHttpProxyAgent per direct dispatcher')
+  assert.equal(first.destroyed, false)
+  assert.equal(selectQuotaDispatcher('https://api.example.com/c', direct, {
+    proxyRouteFor: null,
+    env: { HTTPS_PROXY: 'socks5://127.0.0.1:1080' },
+  }), direct, 'unsupported proxy schemes fall back to direct instead of a stale agent')
+
+  const socksDirect = createQuotaDispatcher()
+  t.after(() => socksDirect.destroy())
+  assert.equal(selectQuotaDispatcher('https://api.example.com/d', socksDirect, {
+    proxyRouteFor: null,
+    env: { HTTPS_PROXY: 'socks5://127.0.0.1:1080' },
+  }), socksDirect, 'unsupported proxy schemes stay direct')
+
+  await direct.destroy()
+  assert.equal(direct.destroyed, true)
+  assert.equal(first.destroyed, true, 'destroying direct dispatcher also destroys the fallback proxy agent')
 })
