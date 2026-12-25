@@ -440,6 +440,7 @@ test('Claude order: Magpie, then CPA, then the official login, each tagged', asy
   const viaFile = await api.fetchClaudeQuota({})
   assert.equal(viaFile.source, 'official')
   assert.deepEqual(viaFile.windows.map(win => [win.label, win.usedPercent]), [['5h', 12], ['7d', 40]])
+  assert.deepEqual(viaFile.windows.map(win => win.minutes), [300, 10080])
   const sent = calls.find(call => call.headers.Authorization)
   assert.equal(new URL(sent.url).host, 'api.anthropic.com')
   assert.equal(sent.headers['User-Agent'], undefined)

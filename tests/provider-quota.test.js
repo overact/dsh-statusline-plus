@@ -144,8 +144,8 @@ test('Kimi official usage fractions produce correctly labeled 5h, weekly and mon
       limit_month_code: { used_ratio: '0.25' },
     },
   }, NOW), [
-    { label: '5h', usedPercent: 30, resetInSec: 3600 },
-    { label: '7d', usedPercent: 20 },
+    { label: '5h', usedPercent: 30, minutes: 300, resetInSec: 3600 },
+    { label: '7d', usedPercent: 20, minutes: 10080 },
     { label: 'month', usedPercent: 40 },
     { label: 'code month', usedPercent: 25 },
   ])
@@ -164,14 +164,14 @@ test('Kimi keeps the more-consumed view when ratio pools and legacy counts disag
       limit_7d: { used_ratio: 0, reset_time: '2026-09-24T02:09:06Z' },
     },
   }, now), [
-    { label: '5h', usedPercent: 0, resetInSec: 0 },
-    { label: '7d', usedPercent: 100, resetInSec: 4146 },
+    { label: '5h', usedPercent: 0, minutes: 300, resetInSec: 0 },
+    { label: '7d', usedPercent: 100, minutes: 10080, resetInSec: 4146 },
   ])
   // The ratio view still wins when it reports more usage than the counts.
   assert.deepEqual(parseKimiWindows({
     usage: { limit: '100', used: '10', resetTime: RESET },
     usages: { limit_7d: { used_ratio: 0.8, reset_time: RESET } },
-  }, NOW), [{ label: '7d', usedPercent: 80, resetInSec: 3600 }])
+  }, NOW), [{ label: '7d', usedPercent: 80, minutes: 10080, resetInSec: 3600 }])
 })
 
 test('Kimi accepts empty/full windows and does not invent missing windows or reset times', () => {
@@ -180,8 +180,8 @@ test('Kimi accepts empty/full windows and does not invent missing windows or res
     limit_7d: { used_ratio: 1, reset_time: '2026-10-01T23:59:00Z' },
     unknown_window: { used_ratio: 0.2 },
   } }, NOW), [
-    { label: '5h', usedPercent: 0 },
-    { label: '7d', usedPercent: 100, resetInSec: 0 },
+    { label: '5h', usedPercent: 0, minutes: 300 },
+    { label: '7d', usedPercent: 100, minutes: 10080, resetInSec: 0 },
   ])
   assert.equal(parseKimiWindows({ usages: { unknown_window: { used_ratio: 0.2 } } }, NOW), null)
 })
@@ -205,9 +205,9 @@ test('Kimi legacy subscription usage and duration-based limits retain their dist
     ],
   }, NOW), [
     { label: 'plan', usedPercent: 40, resetInSec: 3600 },
-    { label: '5h', usedPercent: 25 },
-    { label: '5h', usedPercent: 90 },
-    { label: '7d', usedPercent: 0 },
+    { label: '5h', usedPercent: 25, minutes: 300 },
+    { label: '5h', usedPercent: 90, minutes: 300 },
+    { label: '7d', usedPercent: 0, minutes: 10080 },
   ])
 })
 
@@ -217,7 +217,7 @@ test('Kimi legacy reset timestamps accept seconds and milliseconds without guess
     { window: { duration: 5, timeUnit: 'UNKNOWN' }, detail: { limit: 100, remaining: 80, resetTime: NOW + 3600000 } },
     { detail: { limit: 100, used: 30, resetTime: 0 } },
   ] }, NOW), [
-    { label: '5h', usedPercent: 10, resetInSec: 3600 },
+    { label: '5h', usedPercent: 10, minutes: 300, resetInSec: 3600 },
     { label: 'window', usedPercent: 20, resetInSec: 3600 },
     { label: 'window', usedPercent: 30 },
   ])
@@ -237,8 +237,8 @@ test('Z.ai parses current credits and legacy token windows using explicit units,
         { type, unit: 3, number: 5, percentage: '1', nextResetTime: NOW + 18000000 },
         { type: 'TIME_LIMIT', unit: 5, number: 1, percentage: 99 },
       ]), NOW), [
-        { label: '7d', usedPercent: 42, resetInSec: 3600 },
-        { label: '5h', usedPercent: 1, resetInSec: 18000 },
+        { label: '7d', usedPercent: 42, minutes: 10080, resetInSec: 3600 },
+        { label: '5h', usedPercent: 1, minutes: 300, resetInSec: 18000 },
       ])
     }
   }
@@ -250,9 +250,9 @@ test('Z.ai calculates used percentage from credits only when an explicit percent
     { type: 'TOKENS_LIMIT', unit: 6, number: 7, usage: 1000, currentValue: 0 },
     { type: 'CREDIT_LIMIT', unit: 3, number: 5, percentage: 12, usage: 2000, currentValue: 500 },
   ]), NOW), [
-    { label: '5h', usedPercent: 25 },
-    { label: '7d', usedPercent: 0 },
-    { label: '5h', usedPercent: 12 },
+    { label: '5h', usedPercent: 25, minutes: 300 },
+    { label: '7d', usedPercent: 0, minutes: 10080 },
+    { label: '5h', usedPercent: 12, minutes: 300 },
   ])
   for (const amounts of [{ usage: 0, currentValue: 0 }, { usage: 100 }, { usage: true, currentValue: 20 }, { usage: 100, currentValue: null }]) {
     assert.equal(parseZaiWindows(zai([{ type: 'CREDIT_LIMIT', unit: 3, number: 5, ...amounts }]), NOW), null)
@@ -264,7 +264,7 @@ test('Z.ai rejects HTTP-success business errors even if a payload includes valid
   for (const extra of [{ success: false }, { code: 401 }, { code: '403' }, { code: 500, msg: 'No coding plan' }]) {
     assert.equal(parseZaiWindows(zai(limits, extra), NOW), null)
   }
-  assert.deepEqual(parseZaiWindows(zai(limits, { code: '200' }), NOW), [{ label: '5h', usedPercent: 20 }])
+  assert.deepEqual(parseZaiWindows(zai(limits, { code: '200' }), NOW), [{ label: '5h', usedPercent: 20, minutes: 300 }])
 })
 
 test('Z.ai unknown window types, units and malformed responses do not become model quotas', () => {
