@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import { artifacts, excerpt, redact, root } from './verification.mjs'
-import { mountChipFixture, mountFixture, mountMagpieAccountsFixture, mountModelBarFixture, mountResponsiveFixture, uiRequire } from './ui-fixture.mjs'
+import { mountChipFixture, mountFixture, mountMagpieAccountsFixture, mountModelBarFixture, mountResponsiveFixture, uiRequire, unmountFixtures } from './ui-fixture.mjs'
 
 function options(args) {
   const opts = { panel: 'all', live: false, session: null, service: 'dsh-web', output: null }
@@ -134,6 +134,8 @@ async function verifyMagpieAccounts(page, folder) {
   if (!labels[1].includes('Deferred in background') || !labels[1].includes('Captured 5d ago')) throw new Error('Second account is missing deferred warning or capture age: ' + labels[1])
   const screenshot = join(folder, 'magpie-accounts.png')
   await panel.screenshot({ path: screenshot, animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'detached' })
   return { panel: 'magpie-accounts', accounts: 2, screenshot: relative(root, screenshot) }
 }
 
@@ -538,6 +540,7 @@ async function verifyRestart(page, folder) {
   if (!/0\.3\.0/.test(warnText || '') || !/>=22\.0\.0/.test(warnText || '') || !/v20\.11\.0/.test(warnText || '')) throw new Error('Node-incompatible warning is missing version details: ' + warnText)
   await blocked.locator('.slp-rs-actions button').first().click()
   await page.evaluate(() => { window.slpRestart.update = undefined })
+  await page.evaluate(() => window.disposeResponsiveFixture())
   return { panel: 'restart', lifecycle: 'green arrow badge, animated stop/install/reconcile/start steps, offline install state, verifying recovery, elapsed line, rollback actions, stale offer re-checked, nodeIncompatible warning passed', screenshot: relative(root, screenshot) }
 }
 
@@ -823,6 +826,7 @@ async function verifyResponsive(page, folder) {
   await quotaCount(1)
   await page.evaluate(() => { window.slpResponsive.quotaFailures = 4 })
   // Opening details no longer bypasses the cache; the explicit Refresh button does.
+  if (await page.locator('.slp-anchored').count() !== 0) throw new Error('Stale anchored panel leaked from an earlier fixture')
   await quota.click()
   await assertPanelVisible(page, page.locator('.slp-panel').first())
   await page.locator('.slp-panel .slp-link-btn').first().click()
@@ -1038,6 +1042,7 @@ async function verifyMobile(page, folder) {
   await page.waitForFunction(() => !document.querySelector('.slp-preview .slp-row')?.querySelector('[data-overflow="true"]'))
   const screenshot = join(folder, 'mobile-320.png')
   await page.screenshot({ path: screenshot, clip: { x: 0, y: 0, width: 320, height: 180 } })
+  await page.evaluate(() => window.disposeResponsiveFixture())
   return { panel: 'mobile', width: 320, officialLines: 2, pluginHidden: true, wideLines: wide.lines,
     gitPath: git.path, previewHidden: preview.hidden, screenshot: relative(root, screenshot),
     screenshots: [officialScreenshot, wideScreenshot, gitScreenshot].map(path => relative(root, path)) }
@@ -1602,7 +1607,7 @@ try {
     checks.push(await verifyDockExtension(folder, errors))
     checks.push(await verifyHostDock(folder, errors))
     checks.push(await verifyMcpAlert(page, folder))
-  } else if (!opts.live) await page.evaluate(() => window.slpFixtureRoot?.unmount())
+  } else if (!opts.live) await unmountFixtures(page)
   if (!opts.live && ['all', 'mobile'].includes(opts.panel)) checks.push(await verifyMobile(page, folder))
   if (!opts.live && ['all', 'restart'].includes(opts.panel)) checks.push(await verifyRestart(page, folder))
   if (!opts.live && ['all', 'reset'].includes(opts.panel)) checks.push(await verifyReset(page, folder))

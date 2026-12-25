@@ -30,7 +30,42 @@ export async function installHostModules(page, { hostAnchor = true } = {}) {
   }, hostAnchor)
 }
 
+// Unmount every React root and plugin cleanup left on a reused page before
+// replacing the document. `page.setContent()` keeps the JS realm alive, so an
+// un-unmounted root's timers/listeners can re-render its portal into the next
+// fixture's `document.body` and intercept clicks.
+export async function unmountFixtures(page) {
+  await page.evaluate(async () => {
+    try { window.disposeResponsiveFixture?.() } catch (_) {}
+    window.disposeResponsiveFixture = null
+    const roots = []
+    for (const key of ['slpFixtureRoot', 'slpChipRoot', 'slpMagpieRoot']) {
+      if (window[key]) { roots.push(window[key]); window[key] = null }
+    }
+    if (Array.isArray(window.slpModelBarRoots)) roots.push(...window.slpModelBarRoots.splice(0))
+    const seen = new Set()
+    for (const root of roots) {
+      if (!root || seen.has(root) || typeof root.unmount !== 'function') continue
+      seen.add(root)
+      try { root.unmount() } catch (_) {}
+    }
+    // Flush React 18 passive useEffect cleanups (scheduled via MessageChannel,
+    // independent of Playwright's fake clock) before replacing the DOM.
+    await new Promise(resolve => {
+      if (typeof MessageChannel === 'function') {
+        const ch = new MessageChannel()
+        ch.port1.onmessage = () => resolve()
+        ch.port2.postMessage(null)
+      } else {
+        Promise.resolve().then(resolve)
+      }
+    })
+    document.querySelectorAll('.slp-anchored, .slp-reset-drawer, dialog.slp-rs-dialog').forEach(node => node.remove())
+  })
+}
+
 export async function mountFixture(page, hostOptions) {
+  await unmountFixtures(page)
   await page.clock.install()
   await page.setContent(`<!doctype html><html lang="en"><head><style>
     :root{--dsw-alias-label-primary:#111;--dsw-alias-label-primary-foreground:#fff;--dsw-alias-label-on-color:#fff;--dsw-specific-menu:#fcfdfeb3;--dsw-alias-bg-overlay:#e9ecf2;--dsw-menu-backdrop-filter:blur(40px) saturate(150%);--dsw-alias-label-secondary:#555;--dsw-alias-label-tertiary:#777;--dsw-alias-bg-layer-1:#fff;--dsw-alias-bg-layer-2:#fafafa;--dsw-alias-border-l1:#ddd;--dsw-alias-border-l2:#ccc;--dsw-alias-brand-primary:#4d6bfe;--dsw-alias-button-primary-fill:var(--dsw-alias-brand-primary);--dsw-alias-bg-mask-1:rgba(0,0,0,.24);--dsw-alias-state-business-primary:#4d6bfe;--dsw-alias-state-success-primary:#3f9b6a;--dsw-alias-state-warn-primary:#d97706;--dsw-alias-state-warn-label:#b45309;--dsw-alias-state-error-primary:#d92d20;--dsw-alias-interactive-bg-hover:#0000000d}
@@ -115,7 +150,8 @@ export async function mountFixture(page, hostOptions) {
 export async function mountResponsiveFixture(page, { dockData = false, deepseek = false, model = null, nativeLines = null, hostDock = null, tokenUsage = false, wire = 2, peakRates = null, mcpStatus = null, overrides = {}, pluginPage = false, ...hostOptions } = {}) {
   await mountFixture(page, hostOptions)
   await page.evaluate(({ dockData, deepseek, model, nativeLines, hostDock, tokenUsage, wire, peakRates, mcpStatus, overrides, pluginPage }) => {
-    window.slpFixtureRoot.unmount()
+    window.slpFixtureRoot?.unmount()
+    window.slpFixtureRoot = null
     document.getElementById('shell').style.cssText = 'position:static;height:auto;overflow:visible'
     document.getElementById('root').style.cssText = 'position:static'
     const { React, ReactDOM, slpComponents: components } = window
@@ -364,7 +400,7 @@ export async function mountResponsiveFixture(page, { dockData = false, deepseek 
       window.slpFixtureRoot = ReactDOM.createRoot(document.getElementById('root'))
       window.slpFixtureRoot.render(React.createElement(App))
     }
-    window.disposeResponsiveFixture = () => { window.slpFixtureRoot.unmount(); cleanups.forEach(fn => fn()) }
+    window.disposeResponsiveFixture = () => { window.slpFixtureRoot?.unmount(); window.slpFixtureRoot = null; cleanups.splice(0).forEach(fn => fn()) }
     window.remountResponsiveFixture()
   }, { dockData, deepseek, model, nativeLines, hostDock, tokenUsage, wire, peakRates, mcpStatus, overrides, pluginPage })
 }
@@ -374,7 +410,10 @@ export async function mountResponsiveFixture(page, { dockData = false, deepseek 
 // then leave the tree instead of staying in the header forever.
 export async function mountChipFixture(page) {
   await page.evaluate(() => {
-    window.slpFixtureRoot.unmount()
+    window.slpFixtureRoot?.unmount()
+    window.slpFixtureRoot = null
+    window.slpChipRoot?.unmount()
+    window.slpChipRoot = null
     const { React, ReactDOM, slpComponents } = window
     document.getElementById('shell').style.cssText = 'position:static;height:auto;overflow:visible'
     const host = document.getElementById('root')
@@ -391,7 +430,8 @@ export async function mountChipFixture(page) {
 export async function mountMagpieAccountsFixture(page) {
   await mountFixture(page)
   await page.evaluate(() => {
-    window.slpFixtureRoot.unmount()
+    window.slpFixtureRoot?.unmount()
+    window.slpFixtureRoot = null
     const { React, ReactDOM, slpComponents } = window
     document.getElementById('shell').style.cssText = 'position:static;height:auto;overflow:visible'
     const root = document.getElementById('root')
@@ -422,7 +462,8 @@ export async function mountMagpieAccountsFixture(page) {
     }
     slpComponents.publishConfig(config)
     const chip = resource => React.createElement(slpComponents.QuotaChip, { resource: resource, config: config, stepCount: 0 })
-    ReactDOM.createRoot(root).render(React.createElement('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 16 } },
+    window.slpMagpieRoot = ReactDOM.createRoot(root)
+    window.slpMagpieRoot.render(React.createElement('div', { style: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 16 } },
       chip({ kind: 'magpie', id: 'agy-cli', key: 'magpie:agy-cli' }),
       chip({ kind: 'magpie', id: longName.id, key: 'magpie:' + longName.id })))
   })
@@ -434,7 +475,8 @@ export async function mountMagpieAccountsFixture(page) {
 export async function mountModelBarFixture(page) {
   await mountFixture(page)
   await page.evaluate(() => {
-    window.slpFixtureRoot.unmount()
+    window.slpFixtureRoot?.unmount()
+    window.slpFixtureRoot = null
     const { React, ReactDOM, slpComponents } = window
     document.getElementById('shell').style.cssText = 'position:static;height:auto;overflow:visible'
     const root = document.getElementById('root')
@@ -469,7 +511,11 @@ export async function mountModelBarFixture(page) {
       }
       return { json: async () => ({ ok: false, error: 'not-found' }) }
     }
-    const mount = (id, props) => ReactDOM.createRoot(document.getElementById(id)).render(React.createElement(slpComponents.ModelQuotaLabel, props))
+    const mount = (id, props) => {
+      const handle = ReactDOM.createRoot(document.getElementById(id))
+      handle.render(React.createElement(slpComponents.ModelQuotaLabel, props))
+      return handle
+    }
     window.slpModelBarRoots = [
       mount('mq-trigger-label', { provider: { id: 'claude', name: 'Claude' }, model: { id: 'claude-opus-4-5', name: 'Claude Opus 4.5' }, placement: 'trigger', selected: true }),
       mount('mq-row-claude-label', { provider: { id: 'claude', name: 'Claude' }, model: { id: 'claude-opus-4-5', name: 'Claude Opus 4.5' }, placement: 'option', selected: false }),
@@ -494,7 +540,9 @@ export async function mountModelBarFixture(page) {
           placement: 'option', selected: false,
         }))))
     }
-    ReactDOM.createRoot(document.getElementById('mq-scroll')).render(React.createElement(ScrollList))
+    const scrollRoot = ReactDOM.createRoot(document.getElementById('mq-scroll'))
+    scrollRoot.render(React.createElement(ScrollList))
+    window.slpModelBarRoots.push(scrollRoot)
     window.setComposerStarted = value => slpComponents.setComposerStarted(value)
   })
 }
