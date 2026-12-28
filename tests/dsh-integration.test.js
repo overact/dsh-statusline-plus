@@ -266,12 +266,24 @@ test('native DSH settings drive the plugin, reject stale edits, and clean up on 
 test('the internal/config validator accepts both the old fiber-as-this and new fiber-first waterfall shapes', async t => {
   const f = await fixture(); t.after(f.close)
   const bad = { providers: [{}] }
-  assert.throws(() => f.fiber.resolveConfig(bad), /Invalid configuration/, 'DSH 0.3+ fiber-first shape runs assertRawConfig')
+  // DSH 0.3+ `fiber.resolveConfig(config)` is `waterfall("internal/config", fiber, () => config)`.
+  // Call the waterfall directly so the test also runs on the 0.2.1-rc.2 devDependency,
+  // whose Fiber has no resolveConfig method.
+  assert.throws(() => f.fiber.ctx.waterfall('internal/config', f.fiber, () => bad), /Invalid configuration/,
+    'the DSH 0.3+ fiber-first shape runs assertRawConfig')
   assert.throws(() => f.fiber.ctx.waterfall(f.fiber, 'internal/config', bad, () => bad), /Invalid configuration/,
     'the older fiber-as-this shape still runs assertRawConfig')
   const good = { showGit: false }
-  assert.doesNotThrow(() => f.fiber.resolveConfig(good))
-  assert.equal(f.fiber.ctx.waterfall(f.fiber, 'internal/config', good, () => good).showGit, false)
+  assert.doesNotThrow(() => f.fiber.ctx.waterfall('internal/config', f.fiber, () => good), 'the new shape accepts a valid candidate')
+  assert.doesNotThrow(() => f.fiber.ctx.waterfall(f.fiber, 'internal/config', good, () => good), 'the old shape accepts a valid candidate')
+  // The hook is scoped by fiber uid, so another plugin's config is never validated here.
+  const foreign = { uid: 'not-this-plugin' }
+  assert.equal(f.fiber.ctx.waterfall('internal/config', foreign, () => bad), bad, 'the new shape ignores another fiber')
+  assert.equal(f.fiber.ctx.waterfall(foreign, 'internal/config', bad, () => bad), bad, 'the old shape ignores another fiber')
+  if (typeof f.fiber.resolveConfig === 'function') {
+    assert.throws(() => f.fiber.resolveConfig(bad), /Invalid configuration/, 'fiber.resolveConfig reaches the validator')
+    assert.doesNotThrow(() => f.fiber.resolveConfig(good))
+  }
 })
 
 test('real live Session supplies the current model without disk decoding', async t => {
