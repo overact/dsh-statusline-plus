@@ -347,11 +347,13 @@
         }
       } catch (e) { /* not provided */ }
       try {
-        var models = source && typeof source.get === 'function' ? source.get('remote.models') : null
+        var models = source && typeof source.get === 'function'
+          ? source.get('remote:models') || source.get('remote.models') : null
         if (models && typeof models.catalog === 'function') return function () { return models.catalog() }
       } catch (e) { /* not provided */ }
       try {
-        var direct = source && typeof source.get === 'function' ? source.get('remote.session') : null
+        var direct = source && typeof source.get === 'function'
+          ? source.get('remote:session') || source.get('remote.session') : null
         if (direct && typeof direct.modelCatalog === 'function') return function () { return direct.modelCatalog() }
       } catch (e) { /* not provided */ }
       try {
@@ -796,4 +798,3 @@
             React.createElement('button', { type: 'button', className: 'slp-reset-ack', title: t('resetAckHint'),
               onClick: function () { props.onAck(); leave() } }, t('resetAck'))))), document.body)
     }
-

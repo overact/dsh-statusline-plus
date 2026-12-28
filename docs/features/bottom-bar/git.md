@@ -27,8 +27,9 @@ the summary's original `cwd` is used.
   non-local host id and `gitCwd` is not set, local `git` refreshes are skipped and the chip
   shows a muted `⚙ <host>` indicator instead of probing a local path that belongs to another
   execution host.
-- **Linked worktree badge.** From `forgeWorktree` (preferred when `linked === true`) or the
-  `worktree` projection matching the current repo/cwd, the chip adds a `wt` badge and the
+- **Linked worktree badge.** From `sessionWorktree` on DSH 0.4+ (the Host exposes it only
+  while the Session works in that worktree), `forgeWorktree` on older Hosts, or the
+  `worktree` creation log matching the current repo/cwd, the chip adds a `wt` badge and the
   popover shows its short base commit (7 characters).
 
 `gitCwd` is a plugin-wide override, not a per-session one: while it is set, every session's

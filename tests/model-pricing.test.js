@@ -30,15 +30,10 @@ test('host catalog is read entirely offline through its public exported provider
   assert.equal(native.resolve({ provider: 'llamacpp', model: 'qwen3.8-flash-next' }).source, 'fallback-reference')
 })
 
-test('the Hydrogen fallback prices a model newer than the bundled catalog', () => {
+test('models removed from FALLBACK stay unknown when the host catalog lacks them', () => {
   const c = createPricingCatalog()
   for (const model of ['gemini-4-hydrogen', 'google/gemini-4-hydrogen', 'antigravity/gemini-4-hydrogen']) {
-    const card = c.resolve({ provider: 'antigravity', model })
-    assert.equal(card.source, 'fallback')
-    assert.equal(card.vendor, 'google')
-    assert.equal(card.cost.input, 1.5)
-    assert.equal(card.cost.output, 7.5)
-    assert.equal(card.cost.cacheRead, 0.075)
+    assert.equal(c.resolve({ provider: 'antigravity', model }), null)
   }
   assert.equal(c.resolve({ provider: 'google', model: 'gemini-4-hydrogen-preview' }), null, 'a qualifier keeps its own identity')
 })
@@ -140,8 +135,8 @@ test('native prices precede snapshots and subscriptions/custom routes use exact 
   assert.equal(c.resolve({ provider: 'custom', model: 'openai/gpt-6-sol' }).source, 'official')
   assert.equal(c.resolve({ provider: 'codex', model: 'gpt-6-sol-fast' }), null)
   assert.equal(c.resolve({ provider: 'custom', model: 'constructor' }), null)
-  // A model the bundled catalogs lack still gets its offline card.
-  assert.equal(createPricingCatalog().resolve({ provider: 'codex', model: 'gemini-4-hydrogen' }).source, 'fallback')
+  // A model the bundled catalogs lack stays unknown once its fallback is removed.
+  assert.equal(createPricingCatalog().resolve({ provider: 'codex', model: 'gemini-4-hydrogen' }), null)
   assert.equal(createPricingCatalog([{ provider: 'zai', model: 'glm-5.3-highspeed', cost: { input: 0, output: 0 } }]).resolve({ provider: 'zai', model: 'glm-5.3-highspeed' }), null)
 })
 
@@ -155,7 +150,8 @@ test('gateway namespaces do not change the model reference card or its exact ver
   for (const prefix of ['workbuddy-ai/', 'custom-gateway/', 'openai/', 'magpie/workbuddy-ai/']) {
     assert.equal(c.resolve({ provider: 'magpie-workbuddy', model: prefix + 'deepseek-v4.1-flash' }), flash)
     assert.equal(c.resolve({ provider: 'anything', model: prefix + 'gpt-6-sol' }).cost, cost)
-    assert.equal(c.resolve({ provider: 'anything', model: prefix + 'gemini-4-hydrogen' }).source, 'fallback')
+    assert.equal(c.resolve({ provider: 'anything', model: prefix + 'qwen3.8-flash-next' }).source, 'fallback-reference')
+    assert.equal(c.resolve({ provider: 'anything', model: prefix + 'gemini-4-hydrogen' }), null)
     for (const unknown of ['deepseek-v4-flash', 'deepseek-v4.1-flashlight', 'gpt-6-sol-fast', 'unknown', '']) {
       assert.equal(c.resolve({ provider: 'deepseek', model: prefix + unknown }), null)
     }

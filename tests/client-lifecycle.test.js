@@ -86,7 +86,7 @@ function harness({ hidden = false, wallTime = Date.now(), panelLayout = null } =
       disconnect() { this.nodes.clear() }
     }
   }
-  const source = fs.readFileSync(require.resolve('../lib/client'), 'utf8').replace('return module.exports', 'return { magpieSubscriptionHint, ContextProjection, ContextRow, componentOrder, layoutOrder, isExtensionId, dockExtensionsOf, componentEnabled, reorderComponent, layoutPreset, matchingPreset, dockComponents, LayoutEditor, LayoutPreview, ToolActivityRow, toolElapsed, quotaRefreshOnStep, TpsRow, useLiveTps, useQuotaResource, formatPathSegs, fmtResetHours, minutesLabel, primarySubscriptionKind, looksLikeSubscription, providerMatchesModel, modelQuotaSource, modelQuotaMeter, meterPaint, modelQuotaTitle, modelQuotaFailurePaint, modelQuotaFailTitle, modelQuotaStaleSuffix, dockCellBudget, dockMinColumns, dockDetail, largestRemainderPct, applyModelRail, planColor, planKeyOf, fmtMoney, QuotaLine, PanelFoot, liveReset, normalizeQuotaTimestamps, parseSeconds, PeakPanel, PeakFooterDot, RestartFooterButton, openRestartDialog, disposeRestart, restartStep, restartPollDelay, restartProgressSteps, restartCapsOf, restartProgressActions, quotaStepRefreshDue, useModelQuota, deepseekPeakStatus, HeaderChip, SettingsPage, DeepseekPeakChip, ActivityRow, childActivityRows, childElapsed, CostRow, estimateCost, quotaFreshness, pickFoldLevel, QuotaSource, QUOTA_SOURCES, QuotaChip, QuotaUnavailable, quotaState, fmtRetryIn, contextUsage, ContextPanel, formatTokens, noteFault, noteWire, isOwnEntry, healthState, HealthBanner, WIRE_EXPECTED, quotaAdvice, STR, resetSentence, resetSentenceParts, resetKindOfName, modelCatalogReader, resetKindsFromCatalog, quotaRequest, publishConfig, apiSetConfig, windowTimePct, windowPace, chipSegment, panelBar, subagentCostSummary, budgetProgress, unwrapWorkspacePath, GitLine, McpAlertRow, isSafeProviderEndpointUrl, exportProviderTemplates, importProviderTemplates, setScope: function (scope) { settingsScope = scope } }')
+  const source = fs.readFileSync(require.resolve('../lib/client'), 'utf8').replace('return module.exports', 'return { magpieSubscriptionHint, ContextProjection, ContextRow, componentOrder, layoutOrder, isExtensionId, dockExtensionsOf, componentEnabled, reorderComponent, layoutPreset, matchingPreset, dockComponents, LayoutEditor, LayoutPreview, ToolActivityRow, toolElapsed, quotaRefreshOnStep, TpsRow, useLiveTps, useQuotaResource, formatPathSegs, fmtResetHours, minutesLabel, primarySubscriptionKind, looksLikeSubscription, providerMatchesModel, modelQuotaSource, modelQuotaMeter, meterPaint, modelQuotaTitle, modelQuotaFailurePaint, modelQuotaFailTitle, modelQuotaStaleSuffix, dockCellBudget, dockMinColumns, dockDetail, largestRemainderPct, applyModelRail, planColor, planKeyOf, fmtMoney, QuotaLine, PanelFoot, liveReset, normalizeQuotaTimestamps, parseSeconds, PeakPanel, PeakFooterDot, RestartFooterButton, openRestartDialog, disposeRestart, restartStep, restartPollDelay, restartProgressSteps, restartCapsOf, restartProgressActions, quotaStepRefreshDue, useModelQuota, deepseekPeakStatus, HeaderChip, SettingsPage, DeepseekPeakChip, ActivityRow, childActivityRows, childElapsed, CostRow, estimateCost, quotaFreshness, pickFoldLevel, QuotaSource, QUOTA_SOURCES, QuotaChip, QuotaUnavailable, quotaState, fmtRetryIn, contextUsage, ContextPanel, formatTokens, noteFault, noteWire, isOwnEntry, healthState, HealthBanner, WIRE_EXPECTED, quotaAdvice, STR, resetSentence, resetSentenceParts, resetKindOfName, modelCatalogReader, resetKindsFromCatalog, quotaRequest, publishConfig, apiSetConfig, windowTimePct, windowPace, chipSegment, panelBar, subagentCostSummary, budgetProgress, unwrapWorkspacePath, worktreeInfoOf, GitLine, McpAlertRow, isSafeProviderEndpointUrl, exportProviderTemplates, importProviderTemplates, setScope: function (scope) { settingsScope = scope } }')
   vm.runInNewContext(source, context)
   exported.setScope(scope)
   return {
@@ -3148,6 +3148,24 @@ test('GitLine renders worktree badge, execHost fallback, error retry, and fileEn
   assert.ok(panel)
   const badges = descendants(panel, node => node.props?.className === 'slp-git-badge').map(node => textContent(node))
   assert.deepEqual(badges, ['S', 'M', 'SM', '?', '!'])
+  h.unmount()
+})
+
+test('the worktree badge prefers sessionWorktree and keeps older projection fallbacks', () => {
+  const h = harness()
+  const current = { path: '/repo/.agents/worktrees/feat', branch: 'feat', baseCommit: 'abcdef1234567890' }
+  const plain = value => JSON.parse(JSON.stringify(value))
+  assert.deepEqual(plain(h.worktreeInfoOf(current, { linked: true, branch: 'old', commit: 'old123' }, [], null, null)),
+    { branch: 'feat', baseCommit: 'abcdef1234567890' }, 'sessionWorktree wins on DSH 0.4+')
+  assert.deepEqual(plain(h.worktreeInfoOf(null, { linked: true, branch: 'old', commit: 'old123' }, [], null, null)),
+    { branch: 'old', baseCommit: 'old123' }, 'older Hosts keep using forgeWorktree')
+  const legacy = [{ worktree: { path: '/repo/wt', branch: 'legacy', baseCommit: '1234567' } }]
+  assert.deepEqual(plain(h.worktreeInfoOf(null, null, legacy, '/repo/wt/sub', null)),
+    { branch: 'legacy', baseCommit: '1234567' }, 'the worktree log still matches a cwd below it')
+  assert.deepEqual(plain(h.worktreeInfoOf(null, null, legacy, null, '/repo/wt')),
+    { branch: 'legacy', baseCommit: '1234567' }, 'the repo root fallback still matches')
+  assert.equal(h.worktreeInfoOf(null, null, legacy, '/other', '/other'), null)
+  assert.equal(h.worktreeInfoOf(null, null, [], '/repo', null), null)
   h.unmount()
 })
 

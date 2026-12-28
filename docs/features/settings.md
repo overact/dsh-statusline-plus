@@ -58,7 +58,9 @@ supply defaults, so no default is duplicated in the browser.
 
 The strict check runs in the `internal/config` hook, which is registered inside `apply()`,
 so it is absent during the plugin's own activation. Cordis wraps fibers in tracing proxies,
-so scope that hook by `uid`, never by object identity.
+so scope that hook by `uid`, never by object identity. DSH 0.2.x called the waterfall with
+the raw config first and the fiber as `this`; DSH 0.3+ calls `fiber.resolveConfig(next)`,
+which passes the fiber first and no `this`. The hook accepts both shapes.
 
 ## Rules
 

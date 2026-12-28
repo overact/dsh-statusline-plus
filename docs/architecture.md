@@ -193,16 +193,23 @@ Code against both sides of a known boundary.
   disk-backed JSONL sessions via `knownDiskIds`.
   `activeSessionCount` (`lib/restart.js`) prefers `agents.roots()` and, when falling back
   to `agents.list()`, excludes child/subagent sessions (`parentSession`).
-- **DSH 0.3 workspace projections.** The bottom row reads `workingDirectoryHost` (skipping
-  local `git` on non-local execution hosts unless `gitCwd` overrides), `worktree` /
-  `forgeWorktree` (linked worktree badge), and unwraps multi-directory workspace values via
-  `unwrapWorkspacePath`.
-- **DSH 0.4.0-alpha.1 verified.** Tested against `@deepseek-ai/dsh@0.4.0-alpha.1`
-  (`cordis@4.2.2-alpha.3`): the full unit and integration suite passes; `dsh-auxiliary-model`
-  keeps task-level auxiliary routes outside session `modelSelection` / `request/header`;
-  and `plugins.bundle.config` (`PluginDetailShell`), `conversation.input.model.label`
+- **DSH 0.3 / 0.4 workspace projections.** The bottom row reads `workingDirectoryHost` from
+  the open Session binding (skipping local `git` on non-local execution hosts unless
+  `gitCwd` overrides), `sessionWorktree` on 0.4+ / `forgeWorktree` on older Hosts / the
+  `worktree` creation log as the linked worktree badge, and unwraps multi-directory
+  workspace values via `unwrapWorkspacePath`. `WorkspaceView.path` remains the main folder
+  of the default environment in 0.4.
+- **DSH 0.4.0 verified.** Tested against `@deepseek-ai/dsh@0.4.0-alpha.1`
+  (`cordis@4.2.2-alpha.3`) and `@deepseek-ai/dsh@0.4.0-rc.1` (`cordis@4.3.0`): the full
+  unit and integration suite passes; `dsh-auxiliary-model` keeps task-level auxiliary
+  routes outside session `modelSelection` / `request/header`; and
+  `plugins.bundle.config` (`PluginDetailShell`), `conversation.input.model.label`
   (alongside the new `teamIcon` slot), `dsh-session-query`, `dsh-http-proxy`, and
-  `dsh-mcp-manager` keep compatible contracts.
+  `dsh-mcp-manager` keep compatible contracts. 0.4.0-rc.1 moved the worktree projection to
+  `sessionWorktree`, removed `agents.roots()` (the plugin falls back to `agents.list()`),
+  changed associated service keys to `remote:models` / `remote:session` (the old dotted
+  form remains as a fallback), and calls `internal/config` with the fiber first and no
+  `this` (the strict validator accepts both the old and new shapes).
 - **Test versions.** `package.json` pins an older DSH devDependency than a developer's
   local `node_modules` may hold, and CI installs without a lockfile. A suite can pass
   locally and fail on the tag, so run the fresh-install check in

@@ -1,5 +1,23 @@
 # Release notes
 
+## Unreleased
+
+**DSH 0.4.0-rc.1 compatibility.**
+
+- **Worktree badge on 0.4+:** reads the `sessionWorktree` projection first, keeping
+  `forgeWorktree` (older Hosts) and the `worktree` creation log as fallbacks.
+- **Strict settings validation on 0.3+:** the `internal/config` hook accepts Cordis's
+  `(fiber, next)` waterfall shape (DSH 0.3+ `fiber.resolveConfig`) as well as the older
+  fiber-as-`this` shape, so `assertRawConfig` runs again before persistence.
+- **Associated service keys:** model-catalog fallbacks try `remote:models` /
+  `remote:session` before the legacy dotted names.
+- **Model catalog audit:** removed the `gemini-4-hydrogen` `FALLBACK` card now that the
+  host catalog (pi-ai 1.12.0 on DSH 0.4.0-rc.1) carries it. `qwen3.8-flash-next`,
+  `MODEL_ALIASES`, `DEEPSEEK_CARD_FAMILIES` and the DeepSeek `RATES` remain manual because
+  they are not in the host catalog or carry CNY peak/off-peak data.
+- **Tests:** integration tests now use `fiber.resolveConfig` and also cover the old
+  waterfall shape; the client tests cover the worktree projection fallbacks.
+
 ## 0.2.9
 
 **Quota pace & Magpie freshness, DSH 0.3 / 0.4 compatibility, and Cost / Git / Settings upgrades.** Tested on DSH 0.3.0-rc.4 and 0.4.0-alpha.1 (`cordis@4.2.2-alpha.3`).

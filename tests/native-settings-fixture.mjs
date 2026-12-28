@@ -12,11 +12,12 @@ export async function installSettings(ctx, dsh) {
   configuration:()=>entries.filter(e=>e.fiber.state===2).map(entry=>({entry,inherited:{},override:entry.options.config})),
   async edit(entry,change){
    const next=change(entry.options.config,{});
-   // Mirror dsh-config-editor/lib/index.js:82-83: the internal/config waterfall runs
-   // before persistence and its result is used only for validation. The RAW next value
-   // is what gets stored, so a rejected edit must leave nothing behind.
-   const resolved=entry.fiber.ctx.waterfall(entry.fiber,'internal/config',next,()=>next);
-   const validated=entry.fiber.runtime.Config(resolved);
+   // Mirror dsh-config-editor: DSH 0.3+ calls fiber.resolveConfig(next), which runs
+   // the internal/config waterfall before persistence; its result is used only for
+   // validation. The RAW next value is stored, so a rejected edit leaves nothing.
+   if(typeof entry.fiber.resolveConfig==='function') entry.fiber.resolveConfig(next);
+   else entry.fiber.ctx.waterfall(entry.fiber,'internal/config',next,()=>next);
+   const validated=entry.fiber.runtime.Config(next);
    // Since DSH 0.2.2 fiber.config is the raw value and the resolved volatile cells live in
    // effectiveConfig; before that fiber.config held them. CI pins the older Host.
    const cells=entry.fiber.effectiveConfig??entry.fiber.config;

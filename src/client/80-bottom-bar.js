@@ -26,6 +26,28 @@
       }
       return null
     }
+    // Linked worktree badge data. DSH 0.4 reports the session's active worktree
+    // through `sessionWorktree`; older Hosts used `forgeWorktree`, and the
+    // `worktree` creation log remains the last fallback.
+    function worktreeInfoOf(sessionWorktree, forgeWorktree, worktreeLog, resolvedCwd, repoRoot) {
+      if (sessionWorktree && typeof sessionWorktree === 'object' &&
+          typeof sessionWorktree.path === 'string' && sessionWorktree.path) {
+        return { branch: sessionWorktree.branch || null, baseCommit: sessionWorktree.baseCommit || null }
+      }
+      if (forgeWorktree && forgeWorktree.linked === true) {
+        return { branch: forgeWorktree.branch || null, baseCommit: forgeWorktree.commit || null }
+      }
+      if (Array.isArray(worktreeLog)) {
+        for (var i = worktreeLog.length - 1; i >= 0; i--) {
+          var entry = worktreeLog[i]
+          var wt = entry && entry.worktree
+          if (wt && wt.path && ((resolvedCwd && (resolvedCwd === wt.path || resolvedCwd.indexOf(wt.path + '/') === 0)) || repoRoot === wt.path)) {
+            return { branch: wt.branch || null, baseCommit: wt.baseCommit || null }
+          }
+        }
+      }
+      return null
+    }
     // git 状态行：非仓库或取不到路径时不展示；是仓库却读不了时显示 ⎇ ? 并可重试；点击展开详情面板并刷新
     function GitLine(props) {
       var dismiss = useDismissiblePanel()
@@ -1213,11 +1235,12 @@
 
       // 解析当前会话工作区路径：配置显式指定 > Host 当前工作目录 > 会话摘要 > workspace 兜底。
       // workingDirectory 投影跟随 working_directory 工具的 cd；会话摘要的 cwd 是最初目录。
-      var workingCwd = null, execHost = null, worktreeLog = null, forgeWorktree = null
+      var workingCwd = null, execHost = null, worktreeLog = null, forgeWorktree = null, sessionWorktree = null
       if (typeof props.useProjection === 'function') {
         try { workingCwd = props.useProjection('workingDirectory') } catch (e) { workingCwd = null }
         try { execHost = props.useProjection('workingDirectoryHost') } catch (e) { execHost = null }
         try { worktreeLog = props.useProjection('worktree') } catch (e) { worktreeLog = null }
+        try { sessionWorktree = props.useProjection('sessionWorktree') } catch (e) { sessionWorktree = null }
         try { forgeWorktree = props.useProjection('forgeWorktree') } catch (e) { forgeWorktree = null }
       }
       var remoteExecHost = !!(execHost && execHost.id && !(config && config.gitCwd))
@@ -1407,19 +1430,8 @@
       var remoteRepo = currentGit.data && currentGit.data.remote
       var pathShown = remoteRepo ? remoteRepo.host + ':' + formatPathSegs(remoteRepo.root, 2) : cwdShown && formatPathSegs(cwdShown, 2)
       var pathFull = remoteRepo ? remoteRepo.host + ':' + remoteRepo.root : cwdShown
-      var worktreeInfo = null
-      if (forgeWorktree && forgeWorktree.linked === true) {
-        worktreeInfo = { branch: forgeWorktree.branch || null, baseCommit: forgeWorktree.commit || null }
-      } else if (Array.isArray(worktreeLog)) {
-        for (var wi = worktreeLog.length - 1; wi >= 0; wi--) {
-          var wtEntry = worktreeLog[wi]
-          var wt = wtEntry && wtEntry.worktree
-          if (wt && wt.path && ((resolvedCwd && (resolvedCwd === wt.path || resolvedCwd.indexOf(wt.path + '/') === 0)) || (currentGit.data && currentGit.data.repoRoot === wt.path))) {
-            worktreeInfo = { branch: wt.branch || null, baseCommit: wt.baseCommit || null }
-            break
-          }
-        }
-      }
+      var worktreeInfo = worktreeInfoOf(sessionWorktree, forgeWorktree, worktreeLog, resolvedCwd,
+        currentGit.data && currentGit.data.repoRoot)
       var groups = dockComponents(pendingOrder[0] ? Object.assign({}, config, { componentOrder: pendingOrder[0] }) : config, props, {
           hidden: gitHidden,
           data: currentGit.data,
@@ -1458,4 +1470,3 @@
         React.createElement('span', { key: '__slp-row-break', className: 'slp-row-break', 'aria-hidden': 'true' }))
       )
     }
-

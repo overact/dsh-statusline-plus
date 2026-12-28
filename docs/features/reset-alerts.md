@@ -112,7 +112,7 @@ notice in sequence was dropped: two notices took twice the time to read.
 
 | `resetAlerts` | Asks for |
 | --- | --- |
-| `auto` | Codex, Antigravity and Claude when they have a model in the Host's model catalog (the list the picker shows, read through `remote.models.catalog()` on DSH 0.3+ or `remote.session.modelCatalog()` on older Hosts) or the header has resolved one on this page; plus Grok when ticked. A user with none makes no request to AIHOT |
+| `auto` | Codex, Antigravity and Claude when they have a model in the Host's model catalog (the list the picker shows, read through `remote.models.catalog()` on DSH 0.3+ or `remote.session.modelCatalog()` on older Hosts; the associated service keys are `remote:models` / `remote:session`, with the dotted names as fallbacks) or the header has resolved one on this page; plus Grok when ticked. A user with none makes no request to AIHOT |
 | `on` (default) | `resetAlertKinds` (default: Codex/Antigravity/Claude; Grok stays opt-in) |
 | `off` | Nothing; the route answers `disabled` |
 
