@@ -43,6 +43,22 @@ local UI failure as pre-existing from memory: compare the same panel on the base
 treat CI's full run (step 3) as the deciding result. A different error from the known one is a
 real failure.
 
+As of 2026-12-26 that timeout no longer reproduces there: all 20 checks pass with Playwright
+1.66.1 on both system Chrome 159 and the bundled Chromium 161. Treat a new timeout as a real
+failure until the base commit shows the same one.
+
+### Browser used by the UI checks
+
+`tools/ui/package.json` pins Playwright (1.66.1, bundled Chromium 161), but `verify:ui` prefers
+`/usr/bin/google-chrome` when it exists. After changing the pin, install the matching browser
+and run the checks on it explicitly, or a local pass only covers system Chrome:
+
+```sh
+npm run ui:install
+node tools/ui/node_modules/playwright/cli.js install chromium
+PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH="$(cd tools/ui && node -p "require('playwright').chromium.executablePath()")" npm run verify:ui
+```
+
 ### Fixture fidelity
 
 `scripts/ui-fixture.mjs` stands in for the Host's slots. It renders every registration of a
