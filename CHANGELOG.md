@@ -1,8 +1,8 @@
 # Release notes
 
-## Unreleased
+## 0.2.10
 
-**DSH 0.4.0-rc.1 compatibility.**
+**DSH 0.4.0-rc.1 compatibility and model catalog cleanup.** Tested on DSH 0.4.0-rc.1 (`cordis@4.3.0`, `@earendil-works/pi-ai@1.12.0`).
 
 - **Worktree badge on 0.4+:** reads the `sessionWorktree` projection first, keeping
   `forgeWorktree` (older Hosts) and the `worktree` creation log as fallbacks.
