@@ -30,6 +30,15 @@ test('empty upstream summary never invokes the obsolete models fallback', async 
   assert.ok(urls[0].endsWith('retrieveUserQuotaSummary'))
 })
 
+test('HTTP 5xx from Antigravity is classified as transient network, and multi-account errors prefer rate-limit over auth', async t => {
+  const before = global.fetch; t.after(() => { global.fetch = before })
+  global.fetch = async () => new Response('upstream error', { status: 503 })
+  await assert.rejects(api.fetchAntigravityQuotaForCred({ accessToken: 'fixture-not-real' }, Date.now()), /network/)
+  await assert.rejects(api.collectAntigravityQuotas(credentials.slice(0, 2), async cred => {
+    throw new Error(cred.priority === 100 ? 'auth' : 'rate-limit')
+  }), /rate-limit/)
+})
+
 // Google keys the summary on the client identity: a bare `antigravity` UA is
 // treated as a legacy client and loses the whole Gemini group, leaving only an
 // untouched Claude/GPT pool at 100%. The chip must keep the measured Gemini pair.

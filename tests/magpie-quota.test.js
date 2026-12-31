@@ -498,6 +498,38 @@ test('fallback happens only for a missing or rejected login; other failures stay
   await assert.rejects(api.readInOrder([{ id: 'm', tool: true, read: fail('network') }, { id: 'b', read: fail('auth') }]), /network/)
   await assert.rejects(api.readInOrder([{ id: 'm', tool: true, read: fail('network') }, { id: 'b', read: fail('no-credential') }]), /no-credential/)
   await assert.rejects(api.readInOrder([{ id: 'a', read: fail('no-credential') }, { id: 'b', read: fail('auth') }]), /auth/)
+  await assert.rejects(api.readInOrder([{ id: 'm', tool: true, read: fail('timeout') }, { id: 'b', read: fail('auth') }]), /timeout/)
+  const numericAbort = Object.assign(new Error('timeout'), { code: 20 })
+  await assert.rejects(api.readInOrder([{ id: 'm', tool: true, read: async () => { throw numericAbort } }, { id: 'b', read: fail('auth') }]), /timeout/)
+  const controller = new AbortController()
+  controller.abort(new Error('client-disconnected'))
+  let calledNext = false
+  await assert.rejects(api.readInOrder([
+    { id: 'm', tool: true, read: async () => { throw new Error('client-disconnected') } },
+    { id: 'b', read: async () => { calledNext = true; return ok() } },
+  ], null, controller.signal), /client-disconnected/)
+  assert.equal(calledNext, false, 'caller cancellation stops fallback immediately')
+})
+
+test('parseMagpieSubscriptions ignores null/empty percents and keeps credit aggregate leading without false exhaustion', () => {
+  const now = Date.UTC(2026, 11, 12, 6, 0, 0)
+  const subs = api.parseMagpieSubscriptions([
+    {
+      provider: 'pool-test',
+      name: 'Pool',
+      windows: [
+        { name: 'Credits 5 hours', used: 100, limit: 100 },
+        { name: 'Extra credits', used: 24, limit: 100 },
+        { name: 'Total credits 7 days', used: 62, limit: 200 },
+        { name: 'Pending', used: null },
+        { name: 'Blank', used: '' },
+      ],
+    },
+  ], now)
+  assert.equal(subs.length, 1)
+  assert.equal(subs[0].chipWindows, 1)
+  assert.equal(subs[0].windows.length, 3, 'null and empty percentages are excluded instead of becoming 0%')
+  assert.match(subs[0].windows[0].label, /Total credits/)
 })
 
 test('a pin is the only source read, per subscription', async t => {

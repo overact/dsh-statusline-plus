@@ -62,6 +62,7 @@ test('fetchQuotaJson returns error bodies, reads non-JSON as null and keeps canc
   const pending = fetchQuotaJson(url + '/hang', { ...options, signal: controller.signal })
   setTimeout(() => controller.abort(new Error('request-cancelled')), 20)
   await assert.rejects(pending, /request-cancelled/, 'cancellation is never mistaken for a bad body')
+  await assert.rejects(fetchQuotaJson(url + '/hang', { ...options, timeoutMs: 30 }), err => err.code === 'timeout' && err.message === 'timeout')
 })
 
 test('selectQuotaDispatcher defers to Host proxyRouteFor without owning its dispatcher', async t => {
