@@ -1,5 +1,14 @@
 # Release notes
 
+## 0.2.11
+
+**DSH 0.4.0-rc.2 compatibility, quota & host hardening, and UI lifecycle fixes.** Tested on DSH 0.4.0-rc.2 (`cordis@4.3.0`, `@earendil-works/pi-ai@1.12.0`).
+
+- **DSH 0.4.0-rc.2 compatibility:** `activeSessionCount` distinguishes `origin === 'subagent'` from `side`/`rewind` top-level sessions when falling back to `agents.list()`, subagent activity rows fall back to `child.name` (`subagent/catalog` v3), and DSH self-updates forward `DSH_HOME`, proxy, registry and custom CA environment variables to the out-of-process runner.
+- **Host core & spend fixes:** isolated `cached-refresh` `clear()` from in-flight refreshes; fixed `host-update` `start()` TTL checks, transient `systemd-run` probe caching, update-log error output and failed-install rollback checks; fixed partial/spaced Node engine ranges in `enginesAllow`; tightened `provider-defaults` credential-ref filtering against `CRED_REF_RE`; fixed `today-spend` merge ordering, SQLite cold-cache keying and cross-midnight assistant filtering; ensured `git-status` aborts orphaned `git diff HEAD` children; hardened `http-route` body draining, `tps` SSE header writes and `session-model` SQLite fallthrough; fixed `pricing-verify` 2-digit discount and table scoping; and added expired-entry sweeping before LRU eviction in `ttl-map`.
+- **Quota & transport reliability:** preserved explicit `'timeout'` errors and caller cancellations across `quota-http`, `quota-order`, Magpie, Antigravity and direct providers; awaited host proxy resolution on first non-loopback request; classified Antigravity 5xx as `'network'` with multi-account error priority; tightened Magpie numeric parsing, aggregate window preservation, forced refresh of errored rows and `ENOENT` binary cache reset; added `redirect: 'manual'`, `Object.hasOwn` path traversal guards, `undici` proxy TLS timeouts and dispatcher cleanup; raised `quotaPool` timeout to 25 s; and scoped `deepseek-account` cache/host flags strictly to DeepSeek account routes.
+- **Browser UI & performance:** hardened dock drag cleanup on window `pointerup`/`pointercancel` and capture failure; fixed mobile/coarse-pointer touch-target specificity and MCP error/expanded styling; stopped redundant `stepRefresh` aborts; enabled `showDefault` on Codex/Antigravity and prioritized `sub.model` over `sub.provider` in subscription matching; marked 100%-used direct provider windows as exhausted on the model rail; consolidated `focus`/`online` listeners into `modelQuotaStore` with config-change invalidation; moved bottom-bar `.slp-row-break` markers out of React's reconciled children; fixed stale popovers, `ResetNoticeHost` polling races, `useRestartCaps(false)` reset, and `useSettingsForm` dirty-patch draining on failed saves.
+
 ## 0.2.10
 
 **DSH 0.4.0-rc.1 compatibility and model catalog cleanup.** Tested on DSH 0.4.0-rc.1 (`cordis@4.3.0`, `@earendil-works/pi-ai@1.12.0`).
