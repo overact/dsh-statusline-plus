@@ -324,3 +324,40 @@ test('fetchVersionManifest reads version and engines from the pinned manifest en
     global.fetch = previous
   }
 })
+
+test('start() rechecks after an expired failure cache, forwards proxy/DSH_HOME env, and retries transient systemd-run failures', async () => {
+  const host = globalRoot('0.2.2-rc.1')
+  const paths = tempPaths()
+  const launch = fakeLaunch()
+  let clock = 0
+  let checks = 0
+  let helperCalls = 0
+  const prevHome = process.env.DSH_HOME
+  const prevProxy = process.env.HTTPS_PROXY
+  process.env.DSH_HOME = '/tmp/custom-dsh-home'
+  process.env.HTTPS_PROXY = 'http://127.0.0.1:7890'
+  try {
+    const updater = createHostUpdater({
+      resolve: supported(host.dir, '0.2.2-rc.1', host.root),
+      latest: async () => { checks++; if (checks === 1) throw new Error('offline'); return { version: '0.2.2' } },
+      versionManifest: noNodeConstraint,
+      exec: async () => { helperCalls++; if (helperCalls === 1) throw new Error('timeout'); return 'systemd 259' },
+      runCommand: launch.launch,
+      now: () => clock,
+      paths,
+    })
+    assert.equal((await updater.check()).error, 'registry')
+    assert.equal(await updater.helperAvailable(), false)
+    clock += 61000
+    assert.equal(await updater.helperAvailable(), true, 'transient helper probe failure is not cached forever')
+    const started = await updater.start({ version: '0.2.2', unit: 'dsh-web.service', jobId: 'job-env' })
+    assert.equal(started.ok, true, 'expired failure cache is refreshed by start()')
+    assert.equal(checks, 2)
+    const spec = JSON.parse(readFileSync(paths.spec, 'utf8'))
+    assert.equal(spec.env.DSH_HOME, '/tmp/custom-dsh-home')
+    assert.equal(spec.env.HTTPS_PROXY, 'http://127.0.0.1:7890')
+  } finally {
+    if (prevHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = prevHome
+    if (prevProxy === undefined) delete process.env.HTTPS_PROXY; else process.env.HTTPS_PROXY = prevProxy
+  }
+})

@@ -30,3 +30,15 @@ test('a per-entry TTL overrides the map default, and clear drops everything', ()
   map.clear()
   assert.equal(map.size, 0)
 })
+
+test('set() sweeps expired entries before evicting live entries', () => {
+  let now = 0
+  const map = createTtlMap({ ttlMs: 1000, limit: 2, now: () => now })
+  map.set('hot', 'keep', 5000)
+  map.set('stale', 'drop', 100)
+  now = 200
+  map.set('new', 'fresh', 1000)
+  assert.equal(map.get('hot'), 'keep')
+  assert.equal(map.get('stale'), undefined)
+  assert.equal(map.get('new'), 'fresh')
+})

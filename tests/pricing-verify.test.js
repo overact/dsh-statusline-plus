@@ -95,3 +95,10 @@ test('without a card to compare against, the page is still checked for sanity', 
   assert.equal(verifyOfficialRates(fixture, null).status, 'match')
   assert.deepEqual(verifyOfficialRates(fixture, null).rates, parsed.rates)
 })
+
+test('two-digit integer Chinese discounts parse as percentages and unrelated tables do not overwrite rates', () => {
+  const seventyFive = fixture.replace('为高峰时段价格的一半', '为高峰时段价格的75折')
+  assert.equal(parseOfficialRates(seventyFive).discount, 0.75)
+  const extraTable = fixture + '<table><tr><td>空闲时段</td><td>1元</td><td>2元</td></tr><tr><td>高峰时段</td><td>9元</td><td>9元</td></tr></table>'
+  assert.deepEqual(parseOfficialRates(extraTable).rates.flash.peak, { hit: 0.04, miss: 2, out: 8 })
+})

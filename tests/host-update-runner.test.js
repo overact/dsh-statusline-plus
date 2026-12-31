@@ -397,3 +397,24 @@ test('runHostUpdate uses the resolved package.json bin path for profile commands
   assert.ok(nodeCalls.length >= 2)
   assert.ok(nodeCalls.every(args => args[0] === customBin), 'every dsh CLI invocation uses the resolved bin path')
 })
+
+test('a mid-install failure that leaves the old service unbootable logs npm output and triggers rollback', async () => {
+  const root = tempDir()
+  const fake = scripted({ health: 'failed' })
+  const original = fake.run
+  fake.run = async (command, args, options) => {
+    if (command === 'npm' && args.some(arg => arg === '@deepseek-ai/dsh@0.2.2')) {
+      return { code: 1, output: 'npm ERR! boom' }
+    }
+    return original(command, args, options)
+  }
+  const result = await runHostUpdate(specFor(root), fake)
+  assert.equal(result.ok, false)
+  assert.equal(result.rolledBack, true)
+  const job = JSON.parse(readFileSync(join(root, 'job.json'), 'utf8'))
+  assert.equal(job.phase, 'rolled-back')
+  assert.equal(job.error, 'install-failed')
+  assert.ok(fake.calls.some(call => call[0] === 'npm' && call.includes('@deepseek-ai/dsh@0.2.2-rc.1')), 'previous version is reinstalled')
+  const logText = readFileSync(join(root, 'update.log'), 'utf8')
+  assert.match(logText, /npm ERR! boom/, 'failing command output is written to the update log')
+})

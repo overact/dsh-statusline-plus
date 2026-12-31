@@ -107,6 +107,17 @@ test('the engines gate supports || disjunctions, ~ ranges and prereleases', () =
   assert.equal(enginesAllow('workspace:* || >=24.0.0', '24.1.0'), true)
   assert.equal(enginesAllow('workspace:* || >=24.0.0', '22.0.0'), false)
   assert.equal(enginesAllow('workspace:* || invalid', '24.0.0'), null)
+  assert.equal(enginesAllow('>=24', '20.11.0'), false)
+  assert.equal(enginesAllow('>=24', '24.0.0'), true)
+  assert.equal(enginesAllow('>=22.12', '22.11.9'), false)
+  assert.equal(enginesAllow('>=22.12', '22.12.0'), true)
+  assert.equal(enginesAllow('^22', '22.5.0'), true)
+  assert.equal(enginesAllow('^22', '23.0.0'), false)
+  assert.equal(enginesAllow('~22.1', '22.1.4'), true)
+  assert.equal(enginesAllow('~22.1', '22.2.0'), false)
+  assert.equal(enginesAllow('>= 22.0.0', '22.0.0'), true)
+  assert.equal(enginesAllow('>= 22.0.0', '21.9.9'), false)
+  assert.equal(enginesAllow('^20.0.0 || >=22', '22.5.0'), true)
 })
 
 test('the running copy reports its own manifest and is recognised as a linked checkout', () => {

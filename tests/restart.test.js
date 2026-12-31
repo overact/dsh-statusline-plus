@@ -212,9 +212,12 @@ test('activeSessionCount excludes subagent sessions when falling back to agents.
       list: () => [
         { status: 'running', session: { header: {} } },
         { status: 'running', session: { header: { parentSession: 'root-1' } } },
+        { status: 'running', session: { header: { parentSession: 'root-1', origin: 'subagent' } } },
+        { status: 'running', session: { header: { parentSession: 'root-1', origin: 'side' } } },
+        { status: 'running', session: { header: { parentSession: 'root-1', origin: 'rewind' } } },
         { status: 'idle', session: { header: {} } },
       ],
     } : undefined,
   }
-  assert.equal(activeSessionCount(ctx), 1)
+  assert.equal(activeSessionCount(ctx), 3)
 })

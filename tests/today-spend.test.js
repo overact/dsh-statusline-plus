@@ -236,9 +236,9 @@ test('SQLite-only sessions are discovered via filterSessions, sorted live-first,
     let liveMessages = 1
     const query = {
       filterSessions: async () => [
-        { header: { id: 'session-' + coldOldId, createdAt: now - 300000 }, live: false },
+        { header: { id: 'session-' + coldOldId, createdAt: now - 300000 }, updatedAt: now - 300000, live: false },
         { header: { id: 'session-' + liveId, createdAt: now - 600000 }, live: true },
-        { header: { id: 'session-' + coldNewId, createdAt: now - 100000 }, live: false },
+        { header: { id: 'session-' + coldNewId, createdAt: now - 100000 }, updatedAt: now - 100000, live: false },
       ],
       readSession: async id => {
         readOrder.push(id)
@@ -357,5 +357,47 @@ test('SQLite discovery prunes non-live records with updatedAt before windowStart
     )
     assert.equal(result.sessions, 3)
     assert.equal(result.counted, 3)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+test('live SQLite sessions survive more than 40 older JSONL files and cold SQLite cache keys on activityAt', async () => {
+  const now = Date.now()
+  const disk = Array.from({ length: 42 }, (_, i) => ({
+    id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+    ageMs: (i + 10) * 60000,
+  }))
+  const root = sessionsRoot(disk)
+  try {
+    const liveId = 'dddd4444-4444-4444-8444-444444444444'
+    const coldId = 'eeee5555-5555-4555-8555-555555555555'
+    let coldUpdated = now - 5000
+    let coldCount = 1
+    const readIds = []
+    const query = {
+      filterSessions: async () => [
+        { header: { id: 'session-' + liveId, createdAt: now - 3600000 }, updatedAt: now - 1000, live: true },
+        { header: { id: 'session-' + coldId, createdAt: now - 3600000 }, updatedAt: coldUpdated, live: false },
+      ],
+      readSession: async id => {
+        readIds.push(id)
+        if (id === 'session-' + coldId) {
+          return { inheritedEventCount: 0, events: Array.from({ length: coldCount }, (_, i) => MESSAGE(i + 1, 1, { time: now })) }
+        }
+        return { inheritedEventCount: 0, events: [MESSAGE(1, 1, { time: now })] }
+      },
+    }
+    const sessionCache = new Map()
+    const first = await todaySpend({ query, root, now, sessionCache, schedule: OFF_PEAK_SCHEDULE })
+    assert.ok(readIds.includes('session-' + liveId), 'live SQLite session is not truncated by 40 older JSONL files')
+    assert.ok(readIds.includes('session-' + coldId), 'recent cold SQLite session is included')
+    const baseCny = first.cnyUnits
+
+    // Resumed and settled again with newer updatedAt must invalidate the cold cache entry.
+    readIds.length = 0
+    coldUpdated = now - 500
+    coldCount = 2
+    const second = await todaySpend({ query, root, now, sessionCache, schedule: OFF_PEAK_SCHEDULE })
+    assert.ok(readIds.includes('session-' + coldId), 'updated cold SQLite session bypasses stale cache')
+    assert.equal(second.cnyUnits, baseCny + 500000)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })

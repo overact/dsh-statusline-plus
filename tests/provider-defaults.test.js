@@ -64,3 +64,15 @@ test('a base URL that is not a URL yields no origin rather than a broken link', 
   assert.equal(originOf(undefined), '')
   assert.equal(originOf('https://api.deepseek.com/v1/'), 'https://api.deepseek.com')
 })
+
+test('literal secrets in apiKey or invalid apiKeyEnv values are never returned to the browser', () => {
+  const secretSection = { ns: 'llm-deepseek', value: { apiKey: 'sk-secret-literal-1234', baseURL: 'https://api.deepseek.com/v1' } }
+  assert.equal(connectionFor(sectionsOf(describeOf(secretSection)), 'deepseek'), null)
+  const badPiAi = {
+    ns: 'llm-pi-ai',
+    value: { providers: { custom: { baseURL: 'https://api.example.com/v1', apiKeyEnv: 'sk-not-an-env-var' } } },
+  }
+  assert.deepEqual(connectionFor(sectionsOf(describeOf(badPiAi)), 'custom'), {
+    apiKeyEnv: '', baseURL: 'https://api.example.com', source: 'pi-ai',
+  })
+})
