@@ -3535,3 +3535,55 @@ test('McpAlertRow throttles rapid focus refreshes, refreshes on demand, and abor
     h.unmount()
   }
 })
+
+test('primarySubscriptionKind prioritizes model namespace over provider, and defaults enable Codex/Antigravity', () => {
+  const h = harness()
+  assert.equal(h.primarySubscriptionKind({ provider: 'codex-proxy', model: 'claude/claude-sonnet-4' }), 'claude')
+  assert.equal(h.primarySubscriptionKind({ provider: 'codex-proxy', model: 'gpt-5' }), 'codex')
+  assert.equal(h.modelQuotaSource({ provider: 'codex', model: 'gpt-5' }, {})?.kind, 'codex')
+  assert.equal(h.modelQuotaSource({ provider: 'antigravity', model: 'gemini-3' }, {})?.kind, 'antigravity')
+  assert.equal(h.modelQuotaMeter({ style: 'windows', windows: [{ label: '5h', usedPercent: 100 }] }, 'used')?.exhausted, true)
+})
+
+test('childActivityRows falls back to child.name when label is absent (subagent/catalog v3)', () => {
+  const h = harness()
+  const rows = h.childActivityRows([{ id: 'uuid-1', name: 'worker-alpha', mode: 'external', createdAt: 1 }], null, null, null)
+  assert.equal(rows[0].label, 'worker-alpha')
+})
+
+test('useQuotaResource skips duplicate step refreshes while the initial fetch is in flight', async () => {
+  const h = harness()
+  const cachedResource = { ...resource, cacheOnStep: true }
+  h.render(cachedResource, config, 1)
+  assert.equal(h.requests.length, 1)
+  h.render(cachedResource, config, 2)
+  h.requests[0].resolve({ ok: true, data: { style: 'balance', remaining: 10 } }); await flush()
+  assert.equal(h.requests.length, 1)
+})
+
+test('useModelQuota shares global window listeners and invalidates cache when quotaSources change', async () => {
+  const h = harness()
+  const cfgA = { enabled: true, showQuota: true, cacheTtlMs: 60000, quotaSources: { codex: 'cpa' } }
+  const cfgB = { enabled: true, showQuota: true, cacheTtlMs: 60000, quotaSources: { codex: 'official' } }
+  const resCodex = { kind: 'codex', key: 'codex' }
+  const resClaude = { kind: 'claude', key: 'claude' }
+  h.renderComponent(({ r, c }) => h.useModelQuota(r, c, true), { r: resCodex, c: cfgA })
+  assert.equal(h.windowEvents.get('focus')?.size, 1)
+  assert.equal(h.windowEvents.get('online')?.size, 1)
+  const h2 = harness()
+  const seen = { focus: 0, online: 0 }
+  assert.equal(typeof h2.useModelQuota, 'function')
+  // Second subscriber on the same store shares the single window listener pair.
+  h.renderComponent(({ r, c }) => h.useModelQuota(r, c, true), { r: resClaude, c: cfgA })
+  assert.equal(h.windowEvents.get('focus')?.size, 1)
+  assert.equal(h.windowEvents.get('online')?.size, 1)
+  // Resolve first request, then change quotaSources: cache must invalidate and refetch.
+  const before = h.requests.length
+  h.requests[0].resolve({ ok: true, data: { style: 'windows', windows: [{ label: '5h', usedPercent: 10 }] } }); await flush()
+  h.renderComponent(({ r, c }) => h.useModelQuota(r, c, true), { r: resCodex, c: cfgB })
+  assert.ok(h.requests.length > before, 'changing quotaSources invalidates modelQuotaStore cache and refetches')
+  h.unmount()
+  assert.equal(h.windowEvents.get('focus')?.size || 0, 0)
+  assert.equal(h.windowEvents.get('online')?.size || 0, 0)
+  assert.equal(seen.focus, 0)
+})

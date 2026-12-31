@@ -670,7 +670,7 @@
     function useRestartCaps(enabled) {
       var pair = React.useState(null)
       React.useEffect(function () {
-        if (!enabled) return undefined
+        if (!enabled) { pair[1](null); return undefined }
         var controller = new AbortController()
         var listener = function (caps) { if (caps) pair[1](caps) }
         restartCapsListeners.push(listener)

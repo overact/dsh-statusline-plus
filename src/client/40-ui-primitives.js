@@ -447,13 +447,13 @@
     var SUBSCRIPTIONS = {
       codex: {
         name: 'Codex', short: 'codexShort', title: 'codexDetailTitle',
-        color: 'var(--dsw-alias-state-success-primary)', setting: 'showCodexQuota', showDefault: false,
+        color: 'var(--dsw-alias-state-success-primary)', setting: 'showCodexQuota', showDefault: true,
         model: /^codex[\/-]/i, provider: /codex|chatgpt/i, alias: /codex|chatgpt|openai/, reset: true, resetAuto: true,
       },
       antigravity: {
         name: 'Antigravity', sentence: 'Agy', short: 'antigravityShort', title: 'antigravityDetailTitle', unknown: 'antigravityUnknown',
         color: 'color-mix(in oklab, var(--dsw-alias-state-business-primary) 55%, var(--dsw-alias-state-error-primary))',
-        setting: 'showAntigravityQuota', showDefault: false,
+        setting: 'showAntigravityQuota', showDefault: true,
         model: /^(?:antigravity|agy)(?:[\/-]|$)/i, provider: /(?:antigravity|agy)(?:[\/-]|$)/i,
         alias: /antigravity|^agy(?:[\/-]|$)/, reset: true, resetAuto: true,
       },
@@ -499,7 +499,11 @@
       var provider = String(model.provider || ''), id = String(model.model || '')
       for (var i = 0; i < SUBSCRIPTION_KINDS.length; i++) {
         var sub = SUBSCRIPTIONS[SUBSCRIPTION_KINDS[i]]
-        if (sub.model && sub.model.test(id) || sub.provider && sub.provider.test(provider)) return SUBSCRIPTION_KINDS[i]
+        if (sub.model && sub.model.test(id)) return SUBSCRIPTION_KINDS[i]
+      }
+      for (var j = 0; j < SUBSCRIPTION_KINDS.length; j++) {
+        var subByProvider = SUBSCRIPTIONS[SUBSCRIPTION_KINDS[j]]
+        if (subByProvider.provider && subByProvider.provider.test(provider)) return SUBSCRIPTION_KINDS[j]
       }
       return null
     }

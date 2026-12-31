@@ -175,7 +175,7 @@
         var usedModel = values.modelSelection && values.modelSelection.lastUsed
         var identity = values.subagent
         var record = records && typeof records.get === 'function' ? records.get(child.id) : null
-        return { id: child.id, label: child.label || child.id, running: typeof running === 'boolean' ? running : null,
+        return { id: child.id, label: child.label || child.name || child.id, running: typeof running === 'boolean' ? running : null,
           mode: child.mode === 'one-shot' || child.mode === 'continuable' || child.mode === 'external' ? child.mode : identity && identity.mode || 'unknown',
           model: usedModel && typeof usedModel.model === 'string' ? usedModel.model : null,
           effort: usedModel && typeof usedModel.reasoningEffort === 'string' && usedModel.reasoningEffort ? usedModel.reasoningEffort : null,
@@ -284,7 +284,11 @@
         JSON.parse(idsKey).forEach(function (id) { Promise.resolve(sessions.refreshProjections(id)).catch(function () {}) })
         return undefined
       }, [visible, dismiss.open, idsKey, props.preview])
-      if (!visible || !Array.isArray(catalog) || !rows.length) return null
+      var hasActivity = visible && Array.isArray(catalog) && rows.length > 0
+      React.useEffect(function () {
+        if (!hasActivity && dismiss.open) dismiss.setOpen(false)
+      }, [hasActivity, dismiss.open])
+      if (!hasActivity) return null
       var label = tf('activitySummary', { stopped: stopped, total: list.length }) + (unknown ? ' · ?' + unknown : '')
       return React.createElement('span', { className: 'slp-group slp-activity', ref: dismiss.rootRef, onBlur: dismiss.onBlur },
         React.createElement('button', { type: 'button', className: 'slp-activity-trigger', style: { opacity: rows.every(function (row) { return row.faded }) ? 0.6 : 1, transition: "opacity var(--slp-ui) var(--slp-ease)" }, 'data-peek': tf('activitySummaryTitle', { active: active, stopped: stopped, unknown: unknown }), 'aria-label': tf('activitySummaryTitle', { active: active, stopped: stopped, unknown: unknown }), 'aria-expanded': dismiss.open,
@@ -504,12 +508,13 @@
     function CostRow(props) {
       var data = typeof props.useProjection === 'function' ? props.useProjection('statuslineMetrics') : null
       var catalog = typeof props.useProjection === 'function' ? props.useProjection('subagentCatalog') : null
+      var dismiss = useDismissiblePanel()
       var subagentKey = typeof props.useSessions === 'function' ? props.useSessions(function (state) {
+        if (!dismiss.open) return ''
         var summary = subagentCostSummary(catalog, state)
         return summary ? JSON.stringify(summary) : ''
       }) : ''
       var subagents = subagentKey ? JSON.parse(subagentKey) : null
-      var dismiss = useDismissiblePanel()
       var today = useTodaySpend(dismiss.open)
       if (!data || !data.session || !(data.session.pricedMessages + data.session.unpricedMessages)) return null
       var coverage = tf('costPriced', { n: data.session.pricedMessages }) + (data.session.unpricedMessages ? ' · ' + tf('costUnpriced', { n: data.session.unpricedMessages }) : '')
@@ -653,7 +658,11 @@
         }
       }, [visible])
       var data = pair[0]
-      if (!enabled || !data || !data.supported || !Array.isArray(data.unhealthy) || data.unhealthy.length === 0) return null
+      var hasUnhealthy = enabled && !!data && !!data.supported && Array.isArray(data.unhealthy) && data.unhealthy.length > 0
+      React.useEffect(function () {
+        if (!hasUnhealthy && dismiss.open) dismiss.setOpen(false)
+      }, [hasUnhealthy, dismiss.open])
+      if (!hasUnhealthy) return null
       return React.createElement('span', { className: 'slp-group slp-mcp', ref: dismiss.rootRef, onBlur: dismiss.onBlur },
         React.createElement('button', { type: 'button', className: 'slp-mcp-trigger', 'aria-expanded': dismiss.open,
           'aria-label': tf('mcpAlertAria', { n: data.unhealthy.length }), title: t('mcpAlertTitle'),
@@ -680,7 +689,10 @@
         var dock = row.closest('[data-composer-dock]')
         var lastKey = null, ignoreMutations = 0
         var hiddenByOfficial = false, hiddenDockWidth = -1
-        var breakNode = row.querySelector(':scope > .slp-row-break')
+        var breakNode = document.createElement('span')
+        breakNode.className = 'slp-row-break'
+        breakNode.setAttribute('aria-hidden', 'true')
+        breakNode.style.display = 'none'
         var groups = function () { return Array.from(row.children).filter(function (child) { return child !== breakNode }) }
         var lineHeight = function () { return parseFloat(getComputedStyle(row).lineHeight) || 20 }
         // The official stats are siblings of the plugin root. A two-line native
@@ -807,7 +819,10 @@
           if (!maxLines) { row.setAttribute('data-lines', '0'); lastKey = key(); return }
           var children = groups()
           children.forEach(function (child) { child.removeAttribute('data-overflow') })
-          if (breakNode) breakNode.style.display = 'none'
+          if (breakNode) {
+            breakNode.style.display = 'none'
+            if (breakNode.parentNode === row) { ignoreMutations++; row.removeChild(breakNode) }
+          }
           if (!row.clientWidth) { lastKey = key(); return }
           var tops = topsOf(children)
           if (tops.length > maxLines) {
@@ -832,6 +847,7 @@
               var rebalanced = topsOf(children)
               if (rebalanced.length > 2) {
                 breakNode.style.display = 'none'
+                if (breakNode.parentNode === row) { ignoreMutations++; row.removeChild(breakNode) }
               } else {
                 tops = rebalanced
               }
@@ -892,6 +908,7 @@
           if (frameId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frameId)
           if (resize) resize.disconnect()
           if (mutation) mutation.disconnect()
+          if (breakNode.parentNode) breakNode.parentNode.removeChild(breakNode)
           if (root) root.removeAttribute('data-official-hidden')
         }
       }, [enabled, node])
@@ -1118,8 +1135,7 @@
               onClick: function () { width[1](value) } }, t(value === 'auto' ? 'layoutPreviewAuto' : 'layoutPreviewNarrow'))
           }))),
         React.createElement('div', { className: 'slp-preview', style: width[0] === '320' ? { width: '320px' } : null, role: 'region', 'aria-label': t('layoutPreview') },
-          groups.length ? React.createElement('div', { className: 'slp-row', ref: pair[1] }, groups,
-            React.createElement('span', { key: '__slp-row-break', className: 'slp-row-break', 'aria-hidden': 'true' })) : React.createElement('span', { className: 'slp-muted' }, t('layoutPreviewEmpty'))))
+          groups.length ? React.createElement('div', { className: 'slp-row', ref: pair[1] }, groups) : React.createElement('span', { className: 'slp-muted' }, t('layoutPreviewEmpty'))))
     }
     function LayoutEditor(props) {
       var extensions = useDockExtensions(), loaded = {}
@@ -1466,7 +1482,6 @@
           if (ext && ext.minColumns) wrapper['data-min-columns'] = ext.minColumns
           if (ext && ext.detail) wrapper.title = ext.detail
           return React.createElement('span', wrapper, group)
-        }), React.createElement(McpAlertRow, { key: 'mcp', config: config }),
-        React.createElement('span', { key: '__slp-row-break', className: 'slp-row-break', 'aria-hidden': 'true' }))
+        }), React.createElement(McpAlertRow, { key: 'mcp', config: config }))
       )
     }

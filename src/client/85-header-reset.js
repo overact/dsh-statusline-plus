@@ -469,7 +469,7 @@
         if (!leader) return undefined
         if (!active) { publishResetNotices([]); return undefined }
         if (!visible) return undefined
-        var alive = true, timer = 0
+        var alive = true, timer = 0, seq = 0
         // Ask again just after the Host's own next read of the feed, so a
         // change shows within one interval rather than two stacked ones.
         function schedule(result) {
@@ -480,12 +480,13 @@
           timer = setTimeout(poll, Math.min(RESET_POLL_MS + 2000, Math.max(RESET_MIN_POLL_MS, wait)))
         }
         function poll() {
+          var id = ++seq
           resetAlertKinds(configRef.current).then(function (kinds) {
-            if (!alive) return null
+            if (!alive || id !== seq) return null
             if (!kinds.length) { publishResetNotices([]); return null }
             return apiResetNotices(kinds)
           }).then(function (result) {
-            if (!alive) return
+            if (!alive || id !== seq) return
             if (result && result.ok === true && result.data && Array.isArray(result.data.notices)) {
               publishResetNotices(result.data.notices.filter(function (notice) { return notice && typeof notice.id === 'string' && SUBSCRIPTIONS[notice.kind] && SUBSCRIPTIONS[notice.kind].reset }))
             }

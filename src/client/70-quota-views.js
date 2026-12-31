@@ -185,10 +185,14 @@
       // Unknown gateway subscription names can be arbitrarily long. Keep the
       // chip compact; a balance name and the details heading stay complete.
       var shown = !kind && !alias && data && data.style !== 'balance' ? clipQuotaName(short) : { text: short, clipped: false }
+      var balance = data ? data.style === 'balance' : false
+      var view = data ? (balance ? balanceView(data, short) : windowsView(data, short, Object.assign({}, props, { holdTitle: dismiss.titleProps }))) : null
+      var hasTrigger = !props.error && !!view && (view.segs.length > 0 || !(kind && kind.unknown))
+      React.useEffect(function () {
+        if (!hasTrigger && dismiss.open) dismiss.setOpen(false)
+      }, [hasTrigger, dismiss.open])
       if (props.error) return quotaPlaceholder(short, quotaErrorText(props.kind, props.error, provider), props.refresh, props, dismiss.titleProps)
       if (!data) return quotaPlaceholder(short, t('quotaLoading'))
-      var balance = data.style === 'balance'
-      var view = balance ? balanceView(data, short) : windowsView(data, short, Object.assign({}, props, { holdTitle: dismiss.titleProps }))
       if (!view.segs.length && kind && kind.unknown) return quotaPlaceholder(short, t(kind.unknown), props.refresh)
       var label = shown.text
       if (view.manyAccounts && data.priority !== undefined) {

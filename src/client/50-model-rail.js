@@ -88,7 +88,7 @@
       var worst = shown[0]
       for (var i = 1; i < shown.length; i++) if (shown[i].usedPercent > worst.usedPercent) worst = shown[i]
       var metric = quotaMetric(worst.usedPercent, worst.remainingPercent, mode)
-      return { style: 'windows', pct: metric.shown, used: metric.used, exhausted: worst.exhausted === true, window: worst }
+      return { style: 'windows', pct: metric.shown, used: metric.used, exhausted: worst.exhausted === true || worst.usedPercent >= 100, window: worst }
     }
     function meterPaint(meter, plan) {
       if (!meter) return null
@@ -145,58 +145,111 @@
     // cold picker would otherwise ask once per model, and four Claude models are
     // one subscription.
     var modelQuotaStore = (function () {
-      var entries = new Map(), listeners = new Set()
+      var entries = new Map(), listeners = new Set(), lastConfigKey = null, bound = false
       function notify(key) { listeners.forEach(function (listener) { if (listener.key === key) listener.fn() }) }
+      function configFingerprint(config) {
+        if (!config) return ''
+        return JSON.stringify([
+          config.quotaSources || null,
+          config.apiKeyEnv || '',
+          config.codexAccount || '',
+          config.antigravityAccount || '',
+          config.cacheTtlMs || 0,
+          (config.providers || []).map(function (p) {
+            return p ? [p.id, p.enabled !== false, p.apiKeyEnv || '', p.redBelow, p.endpoints || null] : null
+          }),
+        ])
+      }
+      function ensureConfig(config) {
+        var nextKey = configFingerprint(config)
+        if (lastConfigKey !== null && lastConfigKey !== nextKey) {
+          entries.clear()
+          listeners.forEach(function (listener) { listener.fn() })
+        }
+        lastConfigKey = nextKey
+      }
+      function refreshAll() {
+        var seen = new Set()
+        listeners.forEach(function (listener) {
+          if (!listener.key || seen.has(listener.key)) return
+          seen.add(listener.key)
+          read(listener.resource, listener.getConfig())
+        })
+      }
+      function syncWindowListeners() {
+        if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return
+        if (listeners.size > 0 && !bound) {
+          bound = true
+          window.addEventListener('focus', refreshAll)
+          window.addEventListener('online', refreshAll)
+        } else if (listeners.size === 0 && bound) {
+          bound = false
+          window.removeEventListener('focus', refreshAll)
+          window.removeEventListener('online', refreshAll)
+        }
+      }
+      function read(resource, config) {
+        if (!resource || !resource.key) return
+        ensureConfig(config)
+        var entry = entries.get(resource.key)
+        if (!entry) { entry = { data: null, error: null, at: 0, retryAt: 0, inflight: false }; entries.set(resource.key, entry) }
+        if (entry.inflight) return
+        var now = Date.now()
+        var ttl = quotaTtlMs(config && config.cacheTtlMs)
+        if (entry.retryAt && now < entry.retryAt) return
+        if (entry.data && now - entry.at < ttl) return
+        entry.inflight = true
+        var reqConfigKey = lastConfigKey
+        quotaRequest(resource, false).then(function (result) {
+          if (reqConfigKey !== lastConfigKey) return
+          entry.inflight = false
+          if (result && result.ok) { entry.data = result.data; entry.error = null; entry.at = Date.now(); entry.retryAt = 0 }
+          else {
+            entry.error = (result && result.error) || 'network'
+            // Stay behind the Host's 15 s error cache and 60 s for 429s.
+            entry.retryAt = Date.now() + quotaRetryMs(entry.error)
+          }
+          notify(resource.key)
+        })
+      }
       return {
+        configKey: configFingerprint,
         snapshot: function (key) { return entries.get(key) || null },
-        read: function (resource, config) {
-          if (!resource || !resource.key) return
-          var entry = entries.get(resource.key)
-          if (!entry) { entry = { data: null, error: null, at: 0, retryAt: 0, inflight: false }; entries.set(resource.key, entry) }
-          if (entry.inflight) return
-          var now = Date.now()
-          var ttl = quotaTtlMs(config && config.cacheTtlMs)
-          if (entry.retryAt && now < entry.retryAt) return
-          if (entry.data && now - entry.at < ttl) return
-          entry.inflight = true
-          quotaRequest(resource, false).then(function (result) {
-            entry.inflight = false
-            if (result && result.ok) { entry.data = result.data; entry.error = null; entry.at = Date.now(); entry.retryAt = 0 }
-            else {
-              entry.error = (result && result.error) || 'network'
-              // Stay behind the Host's 15 s error cache and 60 s for 429s.
-              entry.retryAt = Date.now() + quotaRetryMs(entry.error)
-            }
-            notify(resource.key)
-          })
-        },
-        subscribe: function (fn, key) {
-          var listener = { fn: fn, key: key }
+        read: read,
+        subscribe: function (fn, key, resource, getConfig) {
+          var listener = { fn: fn, key: key, resource: resource, getConfig: getConfig }
           listeners.add(listener)
-          return function () { listeners.delete(listener) }
+          syncWindowListeners()
+          return function () {
+            listeners.delete(listener)
+            syncWindowListeners()
+          }
         },
       }
     })()
     function useModelQuota(resource, config, active) {
       var pair = React.useState(0), bump = pair[1]
+      var configRef = React.useRef(config)
+      configRef.current = config
       var key = resource ? resource.key : ''
+      var cfgKey = active && key ? modelQuotaStore.configKey(config) : ''
       React.useEffect(function () {
         if (!active || !key) return undefined
         var alive = true
-        var off = modelQuotaStore.subscribe(function () { if (alive) bump(function (n) { return n + 1 }) }, key)
-        var refresh = function () { modelQuotaStore.read(resource, config) }
-        modelQuotaStore.read(resource, config)
-        // A transient failure (a gateway still starting) recovers on the next
-        // focus or reconnect; the store still enforces its cache and backoff.
-        window.addEventListener('focus', refresh)
-        window.addEventListener('online', refresh)
+        var before = modelQuotaStore.snapshot(key)
+        var off = modelQuotaStore.subscribe(
+          function () { if (alive) bump(function (n) { return n + 1 }) },
+          key,
+          resource,
+          function () { return configRef.current },
+        )
+        modelQuotaStore.read(resource, configRef.current)
+        if (before !== modelQuotaStore.snapshot(key)) bump(function (n) { return n + 1 })
         return function () {
           alive = false
           off()
-          window.removeEventListener('focus', refresh)
-          window.removeEventListener('online', refresh)
         }
-      }, [active, key])
+      }, [active, key, cfgKey])
       return key ? modelQuotaStore.snapshot(key) : null
     }
     // The composer dock mounts only in `variant === "composer"`; the Host renders
@@ -285,11 +338,14 @@
     var MODEL_SCROLL_OWNER = {}
     var modelScrollDisposers = new Set()
     function disposeModelMenuScrolls() {
-      modelScrollDisposers.forEach(function (fn) { try { fn() } catch (_) {} })
+      modelScrollDisposers.forEach(function (entry) { try { entry.dispose() } catch (_) {} })
       modelScrollDisposers.clear()
     }
     function bindModelMenuScroll(label) {
       if (!label || typeof document === 'undefined') return
+      modelScrollDisposers.forEach(function (entry) {
+        if (!entry.scroller.isConnected) { try { entry.dispose() } catch (_) {} }
+      })
       var row = label.closest && label.closest('button, [role="menuitemradio"], [role="option"]')
       if (!row) return
       var scroller = row.parentElement
@@ -337,10 +393,11 @@
         scroller.removeEventListener('scroll', onScroll)
         var slot = scroller[MODEL_SCROLL_SLOT]
         if (slot && slot.dispose === dispose) scroller[MODEL_SCROLL_SLOT] = null
-        modelScrollDisposers.delete(dispose)
+        modelScrollDisposers.delete(entry)
       }
+      var entry = { scroller: scroller, dispose: dispose }
       scroller[MODEL_SCROLL_SLOT] = { owner: MODEL_SCROLL_OWNER, dispose: dispose }
-      modelScrollDisposers.add(dispose)
+      modelScrollDisposers.add(entry)
       // Passive: the wheel's native scrolling is never delayed or prevented.
       scroller.addEventListener('pointermove', remember, { passive: true, capture: true })
       scroller.addEventListener('wheel', rememberWheel, { passive: true, capture: true })
@@ -686,6 +743,9 @@
       var hover = React.useState(0)
       var anchor = React.useState(null)
       var schedule = usePeakSchedule(enabled)
+      React.useEffect(function () {
+        if (!enabled && dismiss.open) dismiss.setOpen(false)
+      }, [enabled, dismiss.open])
       if (!enabled) return null
       var now = Date.now()
       var status = deepseekPeakStatus(now, schedule), summary = peakSummary(status, true)

@@ -180,6 +180,8 @@
           var done = drag
           drag = null
           document.removeEventListener('keydown', key, true)
+          window.removeEventListener('pointerup', up)
+          window.removeEventListener('pointercancel', cancel)
           if (done.ghost && done.ghost.node.parentNode) done.ghost.node.parentNode.removeChild(done.ghost.node)
           row.removeAttribute('data-reordering')
           if (done.item) done.item.removeAttribute('data-dragging')
@@ -194,13 +196,16 @@
           if (!item || item.parentElement !== row || event.button !== 0 || event.isPrimary === false) return
           finish(false)
           drag = { id: item.getAttribute('data-component'), item: item, pointerId: event.pointerId, x: event.clientX, y: event.clientY, active: false, preview: null, ghost: null }
+          window.addEventListener('pointerup', up)
+          window.addEventListener('pointercancel', cancel)
         }
         function move(event) {
           if (!drag || drag.pointerId !== event.pointerId) return
+          if (event.pointerType === 'mouse' && (event.buttons & 1) === 0) { finish(false); return }
           if (!drag.active) {
             if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < DOCK_DRAG_PX) return
             drag.active = true
-            if (row.setPointerCapture) row.setPointerCapture(event.pointerId)
+            if (row.setPointerCapture) { try { row.setPointerCapture(event.pointerId) } catch (_) {} }
             row.setAttribute('data-reordering', 'true')
             drag.item.setAttribute('data-dragging', 'true')
             var selection = window.getSelection && window.getSelection()
@@ -210,7 +215,7 @@
             document.addEventListener('keydown', key, true)
           }
           event.preventDefault()
-          follow(drag.ghost, event)
+          if (drag.ghost) follow(drag.ghost, event)
           var next = dockDropOrder(row, latest.current.order, drag.id, event.clientX, event.clientY)
           if (JSON.stringify(next) === JSON.stringify(drag.preview || componentOrder(latest.current.order))) return
           drag.preview = next

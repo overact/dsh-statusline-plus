@@ -252,6 +252,7 @@
               if (dirtyPatch.current[key] === snapshot[key]) delete dirtyPatch.current[key]
             })
             if (alive.current) setSaveState({ kind: 'err', error: result.error || 'network' })
+            if (Object.keys(dirtyPatch.current).length) return doSave()
           }
           return result
         })

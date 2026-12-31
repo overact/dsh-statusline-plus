@@ -623,6 +623,7 @@
         var stepRefresh = function (force) {
           if (!alive || retryTimer !== null) return
           if (lastError) return
+          if (controller && !force) return
           if (!force && !quotaStepRefreshDue(lastOkAt, lastError, config && config.cacheTtlMs, Date.now())) return
           refresh(force, true, true)
         }
