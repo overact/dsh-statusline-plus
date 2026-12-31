@@ -58,8 +58,10 @@ reconcile that throws means the replaced plugin may not be running.
 ### After a reload
 
 `planAfterReload(outcome, canRestart, active)` decides (`active` comes from
-`activeSessionCount`, which prefers `agents.roots()` and filters out child/subagent
-sessions via `parentSession` when falling back to `agents.list()`):
+`activeSessionCount`, which prefers `agents.roots()` and, when falling back to
+`agents.list()`, excludes `origin === 'subagent'` while keeping `side`/`rewind`
+top-level sessions and falling back to `delegationDepth > 0 || parentSession` when
+`origin` is absent):
 
 - `done`: the soft reload covered everything;
 - `restart`: a restart is needed and no session is running a turn, so it restarts at once;
@@ -149,9 +151,10 @@ and the new process has not checked at all. So:
 
 - opening the dialog asks `restart?update=1` again and uses that answer, and publishes it to
   every mounted button, so the badge clears;
-- `start` checks first when this process has not (`peek()` empty). It still starts only the
-  registry's current dist-tag, newer than the installed Host, so a page cannot pick an
-  arbitrary version. Before, every request after a restart failed with `not-offered`;
+- `start` checks TTL/expiry via `check()` instead of trusting an expired `peek()`. It
+  still starts only the registry's current dist-tag, newer than the installed Host, so a
+  page cannot pick an arbitrary version. Before, a stale failure cache or unchecked
+  process after restart refused valid requests with `not-offered`;
 - a `not-offered` or `not-newer` refusal says DSH is current or the offer is gone, offers a
   page reload instead of "Retry update" (a retry with the same stale offer is refused
   again), and clears the badge. It used to fall through to "Installing the new version
@@ -162,7 +165,8 @@ The update itself:
 1. the route receives `{mode: "update", version}`; `createRestartController` writes a job
    id and answers 202 before it does anything;
 2. `createHostUpdater.start` writes `statusline-host-update.json` (job) and
-   `statusline-host-update.spec.json` (one pinned version, unit, root, profile),
+   `statusline-host-update.spec.json` (one pinned version, unit, root, profile, and
+   forwarded `DSH_HOME` / proxy / `NPM_CONFIG_REGISTRY` / CA env vars),
    then starts `host-update-runner.js` as a transient `systemd-run --user` service;
 3. the runner writes `phase: stopping`, waits 500 ms for the response and `systemd-run`
    to leave, then `systemctl --user stop <unit>`;
@@ -197,10 +201,12 @@ The update itself:
    reported here when it does not accept the new Host;
 7. it runs `reset-failed` and `start`, then treats the unit as healthy after
    `ActiveState=active`, `SubState=running` and a stable `MainPID` for ten seconds;
-8. any failure after the install stops the unit, restores the profile snapshot, reinstalls
-   the previous pinned version, runs the old CLI's profile reconcile again (the failed
-   attempt may already have rewritten the profile's dependency tree), starts it and
-   verifies it. The job ends `rolled-back`. If the rollback itself fails, the job ends
+8. any failure after the install (or a failed install whose old service cannot restart or
+   whose on-disk version no longer matches `previousVersion`) stops the unit, restores the
+   profile snapshot, reinstalls the previous pinned version, runs the old CLI's profile
+   reconcile again (the failed attempt may already have rewritten the profile's dependency
+   tree), starts it and verifies it. The job ends `rolled-back`, and failing command output
+   is written to the update log. If the rollback itself fails, the job ends
    `failed` with `error: "rollback-failed"` and leaves the log path in the panel.
 
 The updater does not keep a second DSH version on disk. `npm install -g` replaces the

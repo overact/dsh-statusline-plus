@@ -131,7 +131,7 @@ is why a manual refresh cannot hammer a failing service.
 
 | Pool | Deadline | Used for |
 | --- | --- | --- |
-| `quotaPool` | 20 s | Quota results, TTL `max(15000, cacheTtlMs)` |
+| `quotaPool` | 25 s | Quota results, TTL `max(15000, cacheTtlMs)` (fits Magpie fetch + refresh) |
 | `accountPool` | 15 s | One CPA account read |
 | `magpiePool` | 10 s | The local Magpie read, TTL 3 s, shared by all chips |
 | `gitPool` | 8.5 s | Git status, TTL 1 s |
@@ -192,7 +192,9 @@ Code against both sides of a known boundary.
   supplements its disk scan with `sessionQuery.filterSessions([])` while skipping untouched
   disk-backed JSONL sessions via `knownDiskIds`.
   `activeSessionCount` (`lib/restart.js`) prefers `agents.roots()` and, when falling back
-  to `agents.list()`, excludes child/subagent sessions (`parentSession`).
+  to `agents.list()`, excludes `origin === 'subagent'` (keeping `side` and `rewind`
+  top-level sessions) and falls back to `delegationDepth > 0 || parentSession` when
+  `origin` is absent.
 - **DSH 0.3 / 0.4 workspace projections.** The bottom row reads `workingDirectoryHost` from
   the open Session binding (skipping local `git` on non-local execution hosts unless
   `gitCwd` overrides), `sessionWorktree` on 0.4+ / `forgeWorktree` on older Hosts / the
@@ -200,7 +202,8 @@ Code against both sides of a known boundary.
   workspace values via `unwrapWorkspacePath`. `WorkspaceView.path` remains the main folder
   of the default environment in 0.4.
 - **DSH 0.4.0 verified.** Tested against `@deepseek-ai/dsh@0.4.0-alpha.1`
-  (`cordis@4.2.2-alpha.3`) and `@deepseek-ai/dsh@0.4.0-rc.1` (`cordis@4.3.0`): the full
+  (`cordis@4.2.2-alpha.3`), `@deepseek-ai/dsh@0.4.0-rc.1`, and
+  `@deepseek-ai/dsh@0.4.0-rc.2` (`cordis@4.3.0`): the full
   unit and integration suite passes; `dsh-auxiliary-model` keeps task-level auxiliary
   routes outside session `modelSelection` / `request/header`; and
   `plugins.bundle.config` (`PluginDetailShell`), `conversation.input.model.label`
@@ -209,7 +212,11 @@ Code against both sides of a known boundary.
   `sessionWorktree`, removed `agents.roots()` (the plugin falls back to `agents.list()`),
   changed associated service keys to `remote:models` / `remote:session` (the old dotted
   form remains as a fallback), and calls `internal/config` with the fiber first and no
-  `this` (the strict validator accepts both the old and new shapes).
+  `this` (the strict validator accepts both the old and new shapes). 0.4.0-rc.2 updates
+  `subagent/catalog` to version 3 with a unique `name` (used as fallback when `label` is
+  absent), keeps `parentSession` on `origin: 'side' | 'rewind'` top-level sessions (handled
+  by `activeSessionCount`), forwards proxy/`DSH_HOME` env vars to the update runner, and
+  preserves explicit quota `timeout` errors in `fetchQuotaJson` / `readInOrder`.
 - **Test versions.** `package.json` pins an older DSH devDependency than a developer's
   local `node_modules` may hold, and CI installs without a lockfile. A suite can pass
   locally and fail on the tag, so run the fresh-install check in
